@@ -8,6 +8,7 @@ import TechStack from './TechStack.astro';
 import Life from './Life.astro';
 import Contact from './Contact.astro';
 import Footer from './Footer.astro';
+import CreativeTouches from './CreativeTouches.astro';
 import { translations, type Locale } from '../data/translations';
 
 interface Props { lang: Locale }
@@ -25,4 +26,5 @@ const t = translations[lang];
     <Contact lang={lang} />
   </main>
   <Footer lang={lang} />
+  <CreativeTouches lang={lang} />
 </Layout>

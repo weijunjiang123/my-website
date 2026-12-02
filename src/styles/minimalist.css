@@ -1,0 +1,210 @@
+/* ─── Structural Simplification — Indigo Palette ────────────────────────────
+   Colors: restored to original indigo accent.
+   What we strip: decorative noise — blob, shimmer, progress bar, radials,
+   glass on most surfaces, excessive rounding.
+   What remains: space, weight, one accent, hairline lines.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* ── Restore original indigo token ──────────────────────────────────────── */
+:root {
+  --paper:          #f7f7f5;
+  --ink:            #121316;
+  --muted:          #6b6c74;
+  --accent:         #5b5ce2;
+  --line:           rgba(18, 19, 22, 0.09);
+  --border-soft:    rgba(18, 19, 22, 0.08);
+  --border-accent:  rgba(91, 92, 226, 0.22);
+  --radius-panel:   0.5rem;           /* tasteful, not zero — just reduced */
+  --shadow-soft:    0 1px 3px rgba(18, 19, 22, 0.05);
+  --shadow-float:   0 4px 16px rgba(18, 19, 22, 0.07);
+}
+
+html, body { background: var(--paper); }
+
+
+/* ── Selection — indigo ───────────────────────────────────────────────────── */
+::selection { color: #fff; background: var(--accent); }
+
+
+/* ── Kill decorative noise ───────────────────────────────────────────────── */
+/* Scroll progress bar — hidden, structure conveyed by scroll itself */
+.scroll-progress { display: none; }
+
+/* Hero blob — gone */
+.hero::before { display: none !important; }
+
+/* Hero canvas — slightly quieter */
+.hero-visual { opacity: 0.45 !important; }
+
+/* About copy shimmer — static color, no animation */
+.about-copy span {
+  background: none !important;
+  -webkit-background-clip: unset !important;
+  background-clip: unset !important;
+  -webkit-text-fill-color: var(--accent) !important;
+  animation: none !important;
+}
+
+/* Life section gradient — solid dark, no radial noise */
+.life-section {
+  background: #0d0e11 !important;
+}
+
+/* Chapter rail — removed */
+.chapter-rail { display: none !important; }
+
+/* Stack arch decorative circles + radial — gone */
+.stack-architecture::before,
+.stack-architecture::after { display: none !important; }
+
+/* Stack arch flow animation — static lines */
+.stack-section[data-stack-active="ai"] path[data-arch~="ai"],
+.stack-section[data-stack-active="backend"] path[data-arch~="backend"],
+.stack-section[data-stack-active="data"] path[data-arch~="data"],
+.stack-section[data-stack-active="engineering"] path[data-arch~="engineering"] {
+  animation: none !important;
+  stroke-dasharray: none !important;
+}
+
+/* Contact section warm gradient — none */
+.contact-section { background: transparent !important; }
+
+/* Footer gradient tint — flat */
+.site-footer {
+  background: transparent !important;
+  border-top: 1px solid var(--line) !important;
+}
+
+/* Hero letter gradient on progress bar animation */
+.scroll-progress i { animation: none !important; }
+
+
+/* ── Header — flat, real material, one shadow line ───────────────────────── */
+.site-header::before {
+  background: rgba(247, 247, 245, 0.92) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(1.2) !important;
+  backdrop-filter: blur(20px) saturate(1.2) !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  inset: 0 !important;
+}
+.site-header::after { display: none !important; }
+
+.is-scrolled .site-header::before {
+  box-shadow: 0 1px 0 var(--line) !important;
+}
+.is-scrolled[data-section="life"] .site-header::before {
+  background: rgba(13, 14, 17, 0.88) !important;
+  box-shadow: 0 1px 0 rgba(255,255,255,0.06) !important;
+}
+
+
+/* ── Section headings — flat, no sticky ──────────────────────────────────── */
+.section-heading {
+  position: relative !important;
+  top: auto !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: transparent !important;
+  border-bottom: 1px solid var(--line) !important;
+  padding-bottom: 1rem !important;
+}
+.section-heading::after { display: none !important; }
+.section-heading::before { display: none !important; }
+.section-heading.inverse {
+  background: transparent !important;
+  border-bottom-color: rgba(255,255,255,0.08) !important;
+}
+
+
+/* ── Project rows — hairline list ────────────────────────────────────────── */
+.project-row {
+  border-radius: 0.4rem !important;
+}
+.project-preview {
+  border-radius: 0.6rem !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: 0 2px 12px rgba(18,19,22,0.06), inset 0 1px 0 rgba(255,255,255,0.8) !important;
+}
+.project-preview::before { display: none !important; }
+
+
+/* ── About notes — flat bordered ─────────────────────────────────────────── */
+.about-notes-list {
+  border-radius: 0.5rem !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: 0 1px 4px rgba(18,19,22,0.05), inset 0 1px 0 rgba(255,255,255,0.8) !important;
+}
+.about-affiliation {
+  border-radius: 0.5rem !important;
+  box-shadow: 0 1px 4px rgba(18,19,22,0.05) !important;
+}
+
+
+/* ── Stack architecture — quieter panel ──────────────────────────────────── */
+.stack-architecture {
+  border-radius: 0.6rem !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: 0 2px 10px rgba(18,19,22,0.05) !important;
+}
+
+
+/* ── Life stage — flat dark surface ──────────────────────────────────────── */
+.life-stage {
+  border-radius: 0.6rem !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+
+/* ── Contact — flat cards ────────────────────────────────────────────────── */
+.contact-links {
+  border-radius: 0.5rem !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: 0 1px 4px rgba(18,19,22,0.05), inset 0 1px 0 rgba(255,255,255,0.8) !important;
+}
+.contact-meta-cards {
+  border-radius: 0.5rem !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: 0 1px 4px rgba(18,19,22,0.05), inset 0 1px 0 rgba(255,255,255,0.8) !important;
+}
+
+
+/* ── Mobile menu — clean ─────────────────────────────────────────────────── */
+@media (max-width: 640px) {
+  .mobile-menu nav {
+    border-radius: 0.6rem !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: rgba(247,247,245,0.98) !important;
+    box-shadow: 0 8px 28px rgba(18,19,22,0.10) !important;
+  }
+  .mobile-menu summary {
+    border-radius: 0.4rem !important;
+  }
+}
+
+
+/* ── Coordinate animation — simplified ───────────────────────────────────── */
+.coordinates::before,
+.coordinates::after { display: none !important; }
+.coordinates .target i { display: none !important; }
+.coordinates .target::before,
+.coordinates .target::after { display: none !important; }
+.coordinates {
+  background: rgba(91,92,226,0.04) !important;
+  border-radius: 0.5rem !important;
+}
+
+
+/* ── Reduced motion ──────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .hero::before { display: none !important; }
+  .about-copy span { animation: none !important; }
+}

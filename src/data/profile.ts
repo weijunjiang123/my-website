@@ -1,8 +1,15 @@
 export const profile = {
   name: 'Weijun Jiang',
   affiliation: 'Jiangxi University of Science and Technology',
+  affiliationZh: '江西理工大学',
+  degree: 'B.Eng. · Computer Science',
+  degreeZh: '工学学士 · 计算机科学',
   coordinates: '32.0603° N / 118.7969° E',
+  location: 'Nanjing, China',
+  locationZh: '中国 · 南京',
   email: 'mailto:weijunjiang33@gmail.com',
   github: 'https://github.com/weijunjiang123',
   linkedin: 'https://www.linkedin.com/in/weijunjiang123',
+  githubUsername: 'weijunjiang123',
+  availableForWork: true,
 };

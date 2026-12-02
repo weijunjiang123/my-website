@@ -18,6 +18,13 @@ const projects = getProjects(lang);
     if (!section || section.dataset.nativeInteractions === 'ready') return;
     section.dataset.nativeInteractions = 'ready';
     const island = section.querySelector('astro-island');
+    const preview = section.querySelector('#project-preview');
+    const stacked = window.matchMedia('(max-width: 1024px)');
+
+    const showInView = (element) => {
+      element.focus({ preventScroll: true });
+      element.scrollIntoView({ block: 'start' });
+    };
 
     const activate = (button) => {
       const index = button.dataset.projectIndex;
@@ -40,14 +47,24 @@ const projects = getProjects(lang);
     };
 
     section.addEventListener('pointerover', (event) => {
-      if (event.pointerType === 'touch') return;
+      if (event.pointerType === 'touch' || preview?.contains(document.activeElement)) return;
       const button = event.target.closest?.('[data-project-index]');
       if (!button || !section.contains(button) || button.contains(event.relatedTarget)) return;
       activate(button);
     });
     section.addEventListener('click', (event) => {
       const button = event.target.closest?.('[data-project-index]');
-      if (button && section.contains(button)) activate(button);
+      if (button && section.contains(button)) {
+        activate(button);
+        if (stacked.matches && preview) showInView(preview);
+        return;
+      }
+      const back = event.target.closest?.('[data-project-return]');
+      if (!back || !stacked.matches || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const selected = section.querySelector('[data-project-index].is-active');
+      if (!selected) return;
+      event.preventDefault();
+      showInView(selected);
     });
     section.addEventListener('focusin', (event) => {
       const button = event.target.closest?.('[data-project-index]');

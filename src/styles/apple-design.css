@@ -1,0 +1,456 @@
+/* ─── Apple Design Skill — Interface Refinements ───────────────────────────────
+   Based on: Apple WWDC "Designing Fluid Interfaces" (2018) + "Principles of Great Design" (2026)
+   Applied to: Weijun's personal website (Astro + Tailwind CSS)
+   ─────────────────────────────────────────────────────────────────────────────── */
+
+/* § 1. RESPONSE — Instant pointer-down feedback on all interactive elements
+   Apple: "The moment lag appears, the feeling of directness falls off a cliff."
+   Highlight on press, not on release. Scale + opacity for tactile immediacy. */
+
+.project-row:active,
+button:active {
+  transform: scale(0.985);
+  transition: transform 80ms ease-out;
+}
+
+/* Nav links: press feedback */
+.site-header nav a:active {
+  opacity: 0.65;
+  transition: opacity 60ms ease-out;
+}
+
+/* Contact links: immediate press response */
+.contact-link:active {
+  background: rgba(91, 92, 226, 0.1);
+  transform: scale(0.985);
+  transition: background-color 60ms ease-out, transform 80ms ease-out;
+}
+
+/* Life list buttons: 1:1 press feedback */
+.life-list button:active {
+  transform: translateX(4px) scale(0.994);
+  transition: transform 80ms ease-out;
+}
+
+/* Stack groups: press feedback */
+.stack-group:active .stack-group-copy strong {
+  transform: translateX(2px);
+}
+
+/* Footer back link: subtle press */
+.footer-back:active {
+  opacity: 0.65;
+  transition: opacity 60ms ease-out;
+}
+
+/* Mobile menu summary: press state */
+.mobile-menu summary:active {
+  transform: scale(0.96);
+  transition: transform 80ms ease-out;
+}
+
+/* Explore link: downward press matches arrow direction */
+.explore-link:active {
+  transform: translateY(2px);
+  transition: transform 80ms ease-out;
+}
+
+
+/* § 2. SPRINGS & INTERRUPTIBILITY — Smoother transitions
+   Replace rigid fixed-duration keyframes with spring-like cubic-bezier curves.
+   "An animation must be interruptible and redirectable at any moment." */
+
+/* Preview swap: spring-feel enter/exit with matched path (up = enter, down = exit) */
+.preview-swap,
+.life-swap {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(0, 0.65rem, 0);
+  transition:
+    opacity 280ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 420ms cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0s linear 420ms;
+}
+
+.preview-swap.is-active,
+.life-swap.is-active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition-delay: 0s;
+}
+
+/* Mobile menu: symmetric open/close path (drops in from top, dismisses to top) */
+@media (max-width: 640px) {
+  .mobile-menu[open] nav {
+    animation: apple-menu-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  @keyframes apple-menu-in {
+    from {
+      opacity: 0;
+      transform: translateY(-10px) scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/* Data-reveal elements: spring-like ease with velocity bleed */
+.js [data-reveal] {
+  opacity: 0;
+  transform: translate3d(0, 16px, 0);
+  transition:
+    opacity 480ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 620ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+.js [data-reveal].is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+
+/* § 3. MATERIALS & DEPTH — Translucent surfaces that convey hierarchy
+   "Build nav/toolbars/sheets as translucent layers with content scrolling underneath."
+   "Material weight encodes hierarchy: lighter materials draw attention to interactive elements." */
+
+/* Header: richer glass — stronger blur + saturate */
+.is-scrolled .site-header::before {
+  background: rgba(247, 247, 245, 0.78);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  backdrop-filter: blur(28px) saturate(1.5);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 1px 0 rgba(18, 19, 22, 0.055),
+    0 12px 36px rgba(18, 19, 22, 0.05);
+}
+
+/* Dark section header: darker glass */
+.is-scrolled[data-section="life"] .site-header::before {
+  background: rgba(14, 15, 18, 0.72);
+  -webkit-backdrop-filter: blur(28px) saturate(1.4);
+  backdrop-filter: blur(28px) saturate(1.4);
+}
+
+/* Chapter rail: crisp glass pill */
+.chapter-rail {
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+}
+
+/* Project preview panel: elevated glass card */
+.project-preview {
+  -webkit-backdrop-filter: blur(20px) saturate(1.15);
+  backdrop-filter: blur(20px) saturate(1.15);
+  box-shadow:
+    0 24px 72px rgba(18, 19, 22, 0.065),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+}
+
+/* Stack architecture panel: grid paper + glass */
+.stack-architecture {
+  -webkit-backdrop-filter: blur(16px) saturate(1.1);
+  backdrop-filter: blur(16px) saturate(1.1);
+}
+
+/* Mobile menu: thicker glass for legibility over changing content */
+.mobile-menu nav {
+  background: rgba(248, 248, 246, 0.94);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+}
+
+/* About notes card: lighter material = interactive surface */
+.about-notes-list {
+  -webkit-backdrop-filter: blur(12px) saturate(1.1);
+  backdrop-filter: blur(12px) saturate(1.1);
+}
+
+/* Contact links card */
+.contact-links {
+  -webkit-backdrop-filter: blur(12px) saturate(1.1);
+  backdrop-filter: blur(12px) saturate(1.1);
+}
+
+/* Life stage: very subtle glass */
+.life-stage {
+  -webkit-backdrop-filter: blur(10px) saturate(1.08);
+  backdrop-filter: blur(10px) saturate(1.08);
+}
+
+/* Scroll edge fade: fade where sticky heading overlaps content, not a hard border */
+.section-heading::after {
+  content: '';
+  position: absolute;
+  inset: auto -4rem -1.2rem;
+  height: 1.2rem;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--paper) 85%, transparent), transparent);
+  pointer-events: none;
+  display: block;
+}
+
+/* § 4. TYPOGRAPHY — Optical sizing, size-specific tracking, tight leading on display text
+   Apple: "Tracking is size-specific — never one value for all sizes."
+   "Tight on large headings, looser on body copy." */
+
+/* Enable optical font sizing globally */
+h1, h2, h3, h4, h5, h6,
+.hero h1,
+.about-copy,
+.repository-content h3,
+.contact-headline,
+.stack-intro > p {
+  font-optical-sizing: auto;
+}
+
+/* Hero display: ultra-tight negative tracking at large sizes */
+.hero h1 {
+  letter-spacing: -0.065em;
+  line-height: 0.70;
+}
+
+/* About headline: scale-appropriate tracking */
+.about-copy {
+  letter-spacing: -0.065em;
+  line-height: 0.91;
+}
+
+/* Contact headline: big type, tight */
+.contact-headline {
+  letter-spacing: -0.065em;
+  line-height: 0.86;
+}
+
+/* Stack intro headline */
+.stack-intro > p {
+  letter-spacing: -0.068em;
+  line-height: 0.89;
+}
+
+/* Repository content heading */
+.repository-content h3 {
+  letter-spacing: -0.072em;
+  line-height: 0.87;
+}
+
+/* Body copy: comfortable leading (1.68–1.72), near-zero tracking */
+.about-intro,
+.contact-sub,
+.stack-intro > span,
+.repository-content > p,
+.repository-outcome p {
+  line-height: 1.72;
+  letter-spacing: -0.008em;
+}
+
+/* Mono labels: slight positive tracking for legibility at small sizes */
+.mono,
+.site-header nav,
+.section-heading,
+.preview-head,
+.preview-foot,
+.hero-meta,
+.explore-link {
+  letter-spacing: 0.065em;
+}
+
+/* Life list buttons: huge display type, maximally tight */
+.life-list button .life-label {
+  letter-spacing: -0.088em;
+}
+
+
+/* § 5. SPATIAL CONSISTENCY — Enter and exit along the same path
+   "If something disappears one way, we expect it to emerge from where it came." */
+
+/* View transitions: in from bottom, out to bottom (consistent direction) */
+::view-transition-old(root) {
+  animation: apple-page-out 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+::view-transition-new(root) {
+  animation: apple-page-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes apple-page-out {
+  to { opacity: 0.6; transform: translateY(-6px) scale(0.995); }
+}
+@keyframes apple-page-in {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
+/* Hero letter arrive: consistent direction (bottom → position) */
+@keyframes hero-arrive {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 1.1rem, 0);
+    filter: blur(1.5px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, calc(var(--letter-lift) + var(--letter-exit-y)), 0);
+    filter: none;
+  }
+}
+
+
+/* § 6. RUBBER-BANDING — Soft boundary hints
+   "At an edge, resist progressively instead of stopping hard." */
+
+/* Project row: prevent jarring snap on press */
+.project-row:active {
+  transform: scale(0.993);
+  transition: transform 80ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+
+/* § 7. REDUCED MOTION & REDUCED TRANSPARENCY
+   Three independent signals, each handled gracefully. */
+
+@media (prefers-reduced-motion: reduce) {
+  /* Replace slides/springs with cross-fades */
+  .preview-swap,
+  .life-swap {
+    transform: none !important;
+    transition: opacity 200ms ease, visibility 0s linear 200ms !important;
+  }
+  .preview-swap.is-active,
+  .life-swap.is-active {
+    transition-delay: 0s !important;
+  }
+
+  /* Kill hero blob drift */
+  .hero::before { animation: none !important; }
+
+  /* Kill shimmer / progress animations */
+  .about-copy span { animation: none !important; }
+  .scroll-progress i { animation: none !important; }
+
+  /* Hero letters: static, no motion */
+  .js .hero-letter { animation: none !important; }
+  .hero-letter, .magnetic { transform: none !important; }
+
+  /* View transitions: instant */
+  ::view-transition-old(root),
+  ::view-transition-new(root) { animation: none !important; }
+}
+
+/* Reduced transparency: raise opacity, drop blur — legibility over aesthetics */
+@media (prefers-reduced-transparency: reduce) {
+  .is-scrolled .site-header::before {
+    background: rgba(247, 247, 245, 0.97);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .is-scrolled[data-section="life"] .site-header::before {
+    background: rgba(12, 13, 16, 0.95);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .project-preview {
+    background: rgba(241, 241, 238, 0.98);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .mobile-menu nav {
+    background: rgba(248, 248, 246, 0.99);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .chapter-rail {
+    background: rgba(248, 248, 246, 0.98);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .about-notes-list {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .contact-links {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .life-stage {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .section-heading {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--paper);
+  }
+}
+
+/* High contrast: defined borders, solid backgrounds */
+@media (prefers-contrast: more) {
+  .project-row:hover,
+  .project-row:focus-visible,
+  .project-row.is-active {
+    border: 1.5px solid var(--ink);
+    background: rgba(255, 255, 255, 0.95);
+  }
+  .contact-link:hover,
+  .contact-link:focus-visible {
+    background: rgba(91, 92, 226, 0.12);
+    outline: 1.5px solid var(--accent);
+  }
+  :focus-visible {
+    outline: 2.5px solid var(--accent);
+    outline-offset: 4px;
+  }
+}
+
+
+/* § 8. MULTIMODAL FEEDBACK TIMING — Visual state changes on the causal event frame */
+
+/* Available / open-to-work dots: causally timed pulse (slower = calmer) */
+.available-badge i,
+.available-dot i,
+.footer-available i {
+  animation-duration: 2.8s;
+  animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+
+/* § 9. DELIGHT — The result of getting everything else right
+   "Decide the emotion you want people to feel (calm, confident) and reinforce it." */
+
+/* Accent shimmer on about copy: subtle, not distracting */
+.about-copy span {
+  animation-duration: 7s;
+  animation-timing-function: ease-in-out;
+}
+
+/* Hero blob: calm, slow drift */
+.hero::before {
+  animation-duration: 14s;
+  animation-timing-function: ease-in-out;
+}
+
+/* Selection: clean white-on-accent */
+::selection {
+  color: #fff;
+  background: rgba(91, 92, 226, 0.84);
+}
+
+/* Focus ring: Apple-style rounded, offset */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+/* Touch: suppress tap highlight on interactive elements */
+.project-row,
+.life-list button,
+.stack-group,
+.contact-link,
+.site-header nav a,
+.explore-link {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
