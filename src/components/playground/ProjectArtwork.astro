@@ -1,0 +1,25 @@
+---
+import type { Experiment } from '../../data/playground';
+interface Props { kind: Experiment }
+const { kind } = Astro.props;
+const particles = Array.from({ length: 2100 }, (_, i) => {
+  const value = Math.sin(i * 12.9898 + 1) * 43758.5453;
+  const seed = value - Math.floor(value);
+  const radius = Math.pow(seed, 1.3) * 220;
+  const angle = radius * .035 + (i % 3) * Math.PI * 2 / 3 + Math.sin(i * 7.31) * .45;
+  return { x: 335 + Math.cos(angle) * radius * 1.2, y: 150 + Math.sin(angle) * radius * .57, r: .6 + (i % 4) * .22, opacity: .45 + (i % 6) * .09 };
+});
+const ghost = [
+  '................','................','......4444......','....44444444....','...4455555544...',
+  '...4555555554...','..445555555544..','..455665566554..','..455665566554..',
+  '..455555555554..','..455555555554..','..455555555554..','.44555555555544.',
+  '.44455445544444.','...444..444.....','................',
+];
+const colors: Record<string,string> = { '4': '#5b5ce2', '5': '#a5a0ed', '6': '#f4ef7c' };
+---
+<div class={`project-artwork artwork-${kind}`} aria-hidden="true">
+  {kind === 'skate' && <img src="/skate-park-preview.jpg" alt="" width="900" height="600" loading="lazy" />}
+  {kind === 'particles' && <svg viewBox="0 0 650 300" preserveAspectRatio="xMidYMid slice">{particles.map(p => <circle cx={p.x} cy={p.y} r={p.r} fill="#5b5ce2" opacity={p.opacity} />)}</svg>}
+  {kind === 'pixels' && <svg viewBox="0 0 16 16" shape-rendering="crispEdges">{ghost.flatMap((row,y) => [...row].flatMap((cell,x) => cell === '.' ? [] : <rect x={x} y={y} width="1" height="1" fill={colors[cell]} />))}</svg>}
+  {kind === 'beats' && <div class="artwork-sequence">{Array.from({length: 4}, (_,row) => <div>{Array.from({length:16},(_,col) => <i class:list={{lit: row % 2 === 0 ? col % 4 === 0 : col % 4 === 2, coral: row % 2 === 1}} />)}</div>)}</div>}
+</div>

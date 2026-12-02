@@ -1,0 +1,797 @@
+.skate-page {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background: #f7f7f5;
+  color: #15161b;
+}
+.skate-site-header {
+  height: 50px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-inline: 24px;
+  border-bottom: 1px solid #dedee1;
+}
+.skate-site-header .brand {
+  font-size: 1.8rem;
+  letter-spacing: -0.07em;
+}
+.skate-site-header nav {
+  display: flex;
+  gap: 1.2rem;
+  font-size: 0.72rem;
+  align-items: center;
+}
+.skate-site-header nav a:hover {
+  color: #5b5ce2;
+}
+.skate-page > main {
+  flex: 1;
+  min-height: 0;
+}
+.skate-app {
+  height: calc(100svh - 50px);
+  min-height: 580px;
+  display: flex;
+  flex-direction: column;
+}
+.skate-toolbar {
+  height: 72px;
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 18px;
+  padding-inline: 24px;
+  border-bottom: 1px solid #dedee1;
+}
+.skate-toolbar h1 {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 620;
+  letter-spacing: -0.045em;
+  line-height: 1.2;
+}
+.skate-toolbar h1 > span {
+  color: #5b5ce2;
+}
+.skate-scene-label select {
+  min-height: 34px;
+  max-width: 180px;
+  border: 1px solid #dedee3;
+  background: transparent;
+  border-radius: 6px;
+  padding: 0.35rem 0.6rem;
+  font:
+    400 0.76rem var(--sans),
+    sans-serif;
+  color: #57545e;
+  cursor: pointer;
+}
+.skate-mode-button {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 1px solid #5b5ce2;
+  border-radius: 6px;
+  background: #5b5ce2;
+  color: #fff;
+  padding: 0.6rem 0.9rem;
+  font:
+    500 0.8rem var(--sans),
+    sans-serif;
+  cursor: pointer;
+  min-width: 110px;
+  min-height: 36px;
+}
+.skate-mode-button:hover {
+  background: #4d4dca;
+}
+.skate-mode-button.is-outline {
+  color: #5b5ce2;
+  background: transparent;
+}
+.skate-mode-button.is-outline:hover {
+  background: #ededfa;
+}
+.skate-mode-button:disabled {
+  opacity: 0.4;
+  cursor: wait;
+}
+.skate-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+.skate-prop-library {
+  width: 148px;
+  flex-shrink: 0;
+  padding: 14px 12px;
+  border-right: 1px solid #dedee1;
+  background: #f7f7f5;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.skate-library-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.3rem;
+  margin-bottom: 12px;
+}
+.skate-library-heading h2 {
+  font-size: 0.72rem;
+  font-weight: 500;
+  margin: 0;
+  color: #797680;
+}
+.skate-library-heading > div {
+  display: flex;
+  gap: 2px;
+}
+.skate-library-heading button {
+  appearance: none;
+  border: 0;
+  background: none;
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  color: #85818f;
+  cursor: pointer;
+}
+.skate-library-heading button:hover {
+  color: #5b5ce2;
+}
+.skate-library-heading button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.skate-prop-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 7px;
+}
+.skate-prop-card {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 3px 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #57525f;
+  font:
+    400 0.68rem/1.2 var(--sans),
+    sans-serif;
+  cursor: grab;
+  min-width: 0;
+  min-height: 86px;
+  transition:
+    background 150ms,
+    border-color 150ms;
+}
+.skate-prop-card:hover,
+.skate-prop-card.is-active {
+  border-color: #d8d5ef;
+  background: #eeedf7;
+}
+.skate-prop-card:active {
+  cursor: grabbing;
+}
+.skate-prop-card:disabled {
+  opacity: 0.4;
+  cursor: wait;
+}
+.skate-prop-preview {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 59px;
+  overflow: hidden;
+}
+.skate-prop-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.skate-library-hint {
+  color: #94909a;
+  font-size: 0.58rem;
+  line-height: 1.6;
+  margin: 12px 0 0;
+}
+.skate-viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background: #e1dfe4;
+}
+.skate-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline-offset: -3px;
+}
+.skate-canvas:focus {
+  outline: none;
+}
+.skate-canvas:focus-visible {
+  outline: 1px solid #aaa4d8;
+  outline-offset: -2px;
+}
+.skate-loading,
+.skate-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  background: #f1f0ee;
+  color: #777582;
+  font-size: 0.85rem;
+  text-align: center;
+  padding: 2rem;
+}
+.skate-error button {
+  border: 1px solid #bbb5d6;
+  border-radius: 6px;
+  background: transparent;
+  padding: 0.6rem 1rem;
+  cursor: pointer;
+}
+.skate-loading-wheel {
+  width: 20px;
+  height: 20px;
+  border: 2px solid #d8d6ea;
+  border-top-color: #5b5ce2;
+  border-radius: 50%;
+  animation: skate-loading 1s linear infinite;
+}
+.skate-placement-hint {
+  position: absolute;
+  inset: 14px auto auto 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.65rem;
+  background: #f7f7f5ec;
+  border: 1px solid #d9d7e8;
+  border-radius: 5px;
+  white-space: nowrap;
+  color: #5b5ce2;
+  font-size: 0.68rem;
+}
+.skate-placement-hint button,
+.skate-selection-tools button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 4px;
+  display: grid;
+  place-items: center;
+  color: inherit;
+  cursor: pointer;
+}
+.skate-selection-tools {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  background: #f7f7f5ed;
+  border: 1px solid #ddd9e6;
+  border-radius: 5px;
+  padding: 0.3rem 0.5rem;
+  color: #676372;
+  font-size: 0.68rem;
+}
+.skate-selection-tools > span {
+  padding-inline: 0.1rem 0.3rem;
+  border-right: 1px solid #d8d7df;
+}
+.skate-selection-tools button:hover {
+  color: #5b5ce2;
+}
+.skate-trick {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 0.45rem 0.75rem;
+  border-radius: 999px;
+  background: #5b5ce2eb;
+  color: white;
+  font: 500 0.8rem/1.2 var(--sans);
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 15px #4e46b71c;
+}
+
+.skate-focus-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  padding: 0.6rem 0.8rem;
+  border: 1px solid #d1cce6;
+  background: #f7f7f5ee;
+  border-radius: 5px;
+  color: #5b5ce2;
+  font:
+    400 0.72rem var(--sans),
+    sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.skate-notice {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.5rem 0.8rem;
+  background: #f7f7f5e8;
+  border-radius: 5px;
+  color: #6a6477;
+  font-size: 0.68rem;
+  pointer-events: none;
+}
+.skate-controls-footer {
+  height: 48px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-inline: 24px;
+  border-top: 1px solid #dedee1;
+  background: #f7f7f5;
+}
+.skate-instructions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  color: #625d6c;
+  font-size: 0.76rem;
+  line-height: 1.6;
+}
+.skate-orbit-hint {
+  font-size: 0.6rem;
+  color: #a09ba5;
+}
+.skate-instructions > button {
+  appearance: none;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.skate-instructions kbd {
+  display: inline-block;
+  font: 400 0.69rem var(--mono);
+  line-height: 1.4;
+  border: 1px solid #d3cfdf;
+  border-radius: 3px;
+  padding: 0.12rem 0.2rem;
+  color: #77708e;
+  margin-right: 0.15rem;
+  white-space: nowrap;
+}
+.skate-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.skate-sound-button,
+.skate-help-toggle {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  appearance: none;
+  border: 0;
+  background: none;
+  color: #76707e;
+  cursor: pointer;
+}
+.skate-help-toggle[aria-expanded="true"] {
+  color: #5b5ce2;
+}
+
+.skate-help {
+  position: absolute;
+  right: 16px;
+  bottom: 15px;
+  width: min(370px, calc(100% - 32px));
+  background: #f7f7f5f5;
+  backdrop-filter: blur(12px);
+  border: 1px solid #dbd5e6;
+  border-radius: 9px;
+  padding: 16px;
+  box-shadow: 0 12px 40px #20133512;
+  color: #726878;
+  font-size: 0.74rem;
+  line-height: 1.7;
+  z-index: 3;
+}
+.skate-help > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #332d3d;
+}
+.skate-help > div button {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  padding: 4px;
+}
+.skate-help p {
+  margin: 12px 0 0;
+}
+.skate-touch-controls,
+.skate-touch-hint {
+  display: none;
+}
+.skate-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+@keyframes skate-loading {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 1000px) {
+  .skate-instructions {
+    gap: 0.65rem;
+  }
+  .skate-orbit-hint {
+    display: none;
+  }
+  .skate-prop-library {
+    width: 126px;
+    padding-inline: 8px;
+  }
+  .skate-toolbar h1 {
+    font-size: 1.3rem;
+  }
+}
+@media (max-width: 760px) {
+  .skate-site-header {
+    height: 42px;
+    margin-inline: 16px;
+  }
+  .skate-site-header .brand {
+    font-size: 1.5rem;
+  }
+  .skate-site-header nav {
+    font-size: 0.65rem;
+    gap: 1rem;
+  }
+  .skate-app {
+    height: calc(100svh - 42px);
+    min-height: 590px;
+  }
+  .skate-toolbar {
+    height: 58px;
+    gap: 8px;
+    padding-inline: 14px;
+    grid-template-columns: 1fr auto auto;
+  }
+  .skate-toolbar h1 {
+    font-size: 1rem;
+    max-width: 130px;
+  }
+  .skate-scene-label select {
+    font-size: 0.62rem;
+    padding: 0.25rem;
+    min-height: 30px;
+    max-width: 90px;
+  }
+  .skate-mode-button {
+    font-size: 0.65rem;
+    min-width: 70px;
+    min-height: 31px;
+    padding: 0.4rem 0.5rem;
+    gap: 3px;
+  }
+  .skate-mode-button svg {
+    width: 13px;
+    height: 13px;
+  }
+  .skate-workspace {
+    flex-direction: column;
+  }
+  .skate-prop-library {
+    width: 100%;
+    border-right: 0;
+    border-bottom: 1px solid #dedee1;
+    padding: 4px 8px;
+    overflow: visible;
+  }
+  .skate-library-heading,
+  .skate-library-hint {
+    display: none;
+  }
+  .skate-prop-grid {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    padding-bottom: 3px;
+    scrollbar-width: none;
+  }
+  .skate-prop-card {
+    min-width: 70px;
+    min-height: 64px;
+    font-size: 0.58rem;
+    padding: 2px 3px 5px;
+    gap: 0;
+  }
+  .skate-prop-preview {
+    height: 42px;
+  }
+  .skate-viewport {
+    min-height: 300px;
+  }
+  .skate-controls-footer {
+    height: 44px;
+    padding-inline: 12px;
+    gap: 5px;
+  }
+  .skate-instructions {
+    font-size: 0.55rem;
+    gap: 0.5rem;
+  }
+  .skate-instructions > span {
+    white-space: nowrap;
+  }
+  .skate-instructions kbd {
+    font-size: 0.52rem;
+    padding: 0.1rem;
+  }
+  .is-play .skate-instructions > span,
+  .is-play .skate-instructions > button kbd {
+    display: none;
+  }
+  .is-play .skate-instructions > .skate-touch-hint {
+    display: none;
+  }
+  .is-play .skate-instructions > button {
+    font-size: 0.65rem;
+    padding: 4px;
+  }
+  .skate-footer-actions {
+    gap: 12px;
+  }
+
+  .skate-sound-button svg {
+    width: 18px;
+  }
+  .skate-trick {
+    font-size: 0.7rem;
+    padding: 0.4rem 0.6rem;
+  }
+  .skate-placement-hint {
+    font-size: 0.58rem;
+    max-width: 96%;
+    gap: 0.2rem;
+    padding: 0.4rem 0.5rem;
+  }
+  .skate-selection-tools {
+    left: 10px;
+    bottom: 10px;
+    font-size: 0.6rem;
+  }
+  .skate-focus-hint {
+    display: none;
+  }
+  .skate-notice {
+    font-size: 0.6rem;
+    top: 10px;
+  }
+
+  .skate-touch-controls {
+    display: flex;
+    position: absolute;
+    inset: auto 12px 14px;
+    align-items: end;
+    justify-content: space-between;
+    gap: 1rem;
+    pointer-events: none;
+  }
+  .skate-touch-controls button {
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+    appearance: none;
+    border: 1px solid #c6bfda;
+    background: #f7f7f5c9;
+    color: #665c89;
+    border-radius: 7px;
+    min-height: 38px;
+    min-width: 38px;
+    display: grid;
+    place-items: center;
+    font-size: 0.62rem;
+    padding: 0.4rem;
+  }
+  .skate-dpad {
+    display: grid;
+    grid-template-columns: 36px 36px 36px;
+    grid-template-rows: 36px 36px;
+    gap: 4px;
+    pointer-events: none;
+  }
+  .direction-forward {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .direction-left {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .direction-backward {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .direction-right {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .skate-touch-tricks {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+  }
+  .skate-touch-tricks .skate-touch-jump {
+    grid-column: 1/-1;
+    background: #5b5ce2d9;
+    color: white;
+    border-color: #5b5ce2;
+  }
+
+  .skate-help {
+    font-size: 0.68rem;
+    line-height: 1.6;
+    bottom: 10px;
+    right: 10px;
+    width: min(330px, calc(100% - 20px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skate-loading-wheel {
+    animation: none;
+  }
+  .skate-prop-card {
+    transition: none;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .skate-touch-controls {
+    display: flex;
+    position: absolute;
+    inset: auto 12px 14px;
+    align-items: end;
+    justify-content: space-between;
+    gap: 1rem;
+    pointer-events: none;
+  }
+  .skate-touch-controls button {
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+    appearance: none;
+    border: 1px solid #c6bfda;
+    background: #f7f7f5c9;
+    color: #665c89;
+    border-radius: 7px;
+    min-height: 38px;
+    min-width: 38px;
+    display: grid;
+    place-items: center;
+    font-size: 0.62rem;
+    padding: 0.4rem;
+  }
+  .skate-dpad {
+    display: grid;
+    grid-template-columns: 36px 36px 36px;
+    grid-template-rows: 36px 36px;
+    gap: 4px;
+    pointer-events: none;
+  }
+  .direction-forward {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .direction-left {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .direction-backward {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .direction-right {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .skate-touch-tricks {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+  }
+  .skate-touch-tricks .skate-touch-jump {
+    grid-column: 1/-1;
+    background: #5b5ce2d9;
+    color: white;
+    border-color: #5b5ce2;
+  }
+
+  .skate-focus-hint {
+    display: none;
+  }
+  .is-play .skate-instructions > span,
+  .is-play .skate-instructions > button kbd {
+    display: none;
+  }
+  .is-play .skate-instructions > .skate-touch-hint {
+    display: inline;
+  }
+}
+
+.skate-help {
+  max-height: calc(100% - 24px);
+  overflow: auto;
+}
+@media (max-height: 560px) {
+  .skate-site-header {
+    height: 36px;
+  }
+  .skate-app {
+    height: calc(100svh - 36px);
+    min-height: 0;
+  }
+  .skate-toolbar {
+    height: 48px;
+  }
+  .skate-viewport {
+    min-height: 0;
+  }
+  .skate-controls-footer {
+    height: 40px;
+  }
+}
+
+.skate-selection-tools .skate-approach-note {
+  font-size: 0.6rem;
+  color: #8a8297;
+  border: 0;
+  padding: 0 0.2rem;
+}

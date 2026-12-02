@@ -1,0 +1,26 @@
+---
+import PlaygroundLayout from './PlaygroundLayout.astro';
+import ProjectArtwork from './ProjectArtwork.astro';
+import { playgroundCopy, playPath, experiments } from '../../data/playground';
+import type { Locale } from '../../data/translations';
+interface Props { lang: Locale }
+const { lang } = Astro.props;
+const t = playgroundCopy[lang];
+---
+<PlaygroundLayout lang={lang}>
+  <div class="play-intro">
+    <h1>{t.lead}<br/><span>{t.accent}</span></h1>
+    <p>{t.intro}</p>
+  </div>
+  <div class="experiment-collection">
+    {experiments.map((kind, index) => <a class:list={['experiment-link', { 'experiment-featured': index === 0, 'experiment-skate': kind === 'skate' }]} href={playPath(lang, kind)} aria-label={`${t.enter} · ${t[kind].title}`}>
+      <div class="experiment-copy">
+        <span class="experiment-number">0{index + 1}</span>
+        <h2>{t[kind].title}</h2>
+        <p>{t[kind].description}</p>
+        <span class="experiment-cta">{t.enter} <span aria-hidden="true">↗</span></span>
+      </div>
+      <ProjectArtwork kind={kind} />
+    </a>)}
+  </div>
+</PlaygroundLayout>

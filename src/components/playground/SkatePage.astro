@@ -1,0 +1,26 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import SkatePark from './SkatePark';
+import { localePath, type Locale } from '../../data/translations';
+import { playgroundCopy, playPath } from '../../data/playground';
+import './SkatePark.css';
+interface Props { lang: Locale }
+const { lang } = Astro.props;
+const t = playgroundCopy[lang];
+const other = lang === 'zh' ? 'en' : 'zh';
+---
+<Layout title={`${t.skate.title} — ${t.title} · Weijun`} description={t.skate.description} lang={lang} englishPath="/play/skate/">
+  <div class="skate-page">
+    <header class="skate-site-header">
+      <a class="brand" href={localePath(lang)} aria-label={lang === 'zh' ? 'Weijun 主页' : 'Weijun home'}>W.</a>
+      <nav aria-label={lang === 'zh' ? '游乐场导航' : 'Playground navigation'}>
+        <a href={playPath(lang)}>← {t.title}</a>
+        <a href={playPath(other, 'skate')} lang={other === 'zh' ? 'zh-CN' : 'en'} hreflang={other === 'zh' ? 'zh-CN' : 'en'}>{t.language}</a>
+      </nav>
+    </header>
+    <main id="main">
+      <noscript><p>{lang === 'zh' ? '启用 JavaScript 后就可以搭建和游玩滑板场。' : 'Enable JavaScript to build and ride your skatepark.'}</p></noscript>
+      <SkatePark lang={lang} client:load />
+    </main>
+  </div>
+</Layout>

@@ -1,0 +1,21 @@
+.particle-stage { position: relative; overflow: hidden; border-radius: .6rem; background: #ededfa; }
+.particle-stage canvas { width: 100%; height: clamp(300px,47vh,500px); display: block; cursor: crosshair; touch-action: none; }
+.particle-stage canvas:focus-visible { outline-offset: -4px; }
+.particle-caption { position: absolute; inset: auto 1.4rem 1.1rem; display: flex; justify-content: space-between; pointer-events: none; color: #7977a1; font: 400 .6rem var(--mono); letter-spacing: .08em; }
+.particle-controls { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; margin-top: 1.4rem; flex-wrap: wrap; }
+.particle-settings { display: flex; align-items: center; gap: 2rem; }
+.particle-colors { padding: 0; border: 0; display: flex; align-items: center; gap: .6rem; margin: 0; }
+.particle-colors legend { float: left; margin-right: .5rem; font-size: .75rem; color: var(--muted); }
+.particle-colors button { display: block; width: 20px; height: 20px; border: 3px solid var(--paper); outline: 1px solid transparent; border-radius: 50%; cursor: pointer; }
+.particle-colors button[aria-pressed="true"] { outline-color: var(--ink); }
+.particle-colors button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.particle-density { display: grid; grid-template-columns: 1fr auto; gap: .3rem 1rem; font-size: .7rem; color: var(--muted); }
+.particle-density output { font-family: var(--mono); }
+.particle-density input { grid-column: 1 / -1; width: 140px; accent-color: var(--accent); }
+.particle-unavailable { position: absolute; inset: 45% 1rem auto; text-align: center; font-size: .9rem; }
+@media (max-width: 680px) {
+  .particle-stage canvas { height: 360px; }
+  .particle-controls { gap: 1.4rem; }
+  .particle-settings { justify-content: space-between; width: 100%; gap: 1rem; }
+  .particle-caption { font-size: .45rem; inset-inline: 1rem; }
+}

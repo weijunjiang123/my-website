@@ -11,12 +11,13 @@ interface Props {
   title: string;
   description: string;
   lang?: 'en' | 'zh';
+  englishPath?: string;
 }
 
-const { title, description, lang = 'en' } = Astro.props;
+const { title, description, lang = 'en', englishPath = '/' } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
-const englishUrl = new URL('/', Astro.site);
-const chineseUrl = new URL('/zh/', Astro.site);
+const englishUrl = new URL(englishPath, Astro.site);
+const chineseUrl = new URL(`/zh${englishPath}`, Astro.site);
 ---
 
 <!doctype html>
