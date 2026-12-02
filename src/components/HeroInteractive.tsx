@@ -21,7 +21,7 @@ export default function HeroInteractive({ label = 'An interactive abstract knowl
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const hero = canvas.closest<HTMLElement>('.hero');
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
     const startTime = performance.now();
     let frame = 0, width = 0, height = 0, raf = 0, running = true, visible = true;
     const pointer = { x: .5, y: .5, targetX: .5, targetY: .5, strength: 0, targetStrength: 0 };
@@ -33,6 +33,7 @@ export default function HeroInteractive({ label = 'An interactive abstract knowl
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     const onMove = (e: PointerEvent) => {
+      if (motionPreference.matches || e.pointerType === 'touch' || !width || !height) return;
       const r = canvas.getBoundingClientRect();
       pointer.targetX = Math.max(-.22, Math.min(1.22, (e.clientX - r.left) / r.width));
       pointer.targetY = Math.max(-.18, Math.min(1.18, (e.clientY - r.top) / r.height));
@@ -41,6 +42,7 @@ export default function HeroInteractive({ label = 'An interactive abstract knowl
     const onLeave = () => { pointer.targetStrength = 0; };
     const render = () => {
       if (!running || !visible || document.hidden) return;
+      const reduce = motionPreference.matches;
       frame += reduce ? 0 : .006;
       const intro = reduce ? 1 : Math.min(1, (performance.now() - startTime) / 820);
       const introEase = 1 - Math.pow(1 - intro, 3);
@@ -84,21 +86,36 @@ export default function HeroInteractive({ label = 'An interactive abstract knowl
     const resume = () => {
       cancelAnimationFrame(raf);
       if (running && visible && !document.hidden) {
-        if (reduce) render();
+        if (motionPreference.matches) render();
         else raf = requestAnimationFrame(render);
       }
     };
-    const onVisibility = () => resume();
+    const onMotionChange = () => {
+      pointer.strength = pointer.targetStrength = 0;
+      resume();
+    };
     resize(); render();
-    const ro = new ResizeObserver(resize); ro.observe(canvas);
+    const ro = new ResizeObserver(() => {
+      resize();
+      if (motionPreference.matches) resume();
+    });
+    ro.observe(canvas);
     const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; resume(); }, { rootMargin: '120px' });
     io.observe(canvas);
-    if (!reduce) {
-      hero?.addEventListener('pointermove', onMove, { passive: true });
-      hero?.addEventListener('pointerleave', onLeave);
-    }
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => { running = false; cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); hero?.removeEventListener('pointermove', onMove); hero?.removeEventListener('pointerleave', onLeave); document.removeEventListener('visibilitychange', onVisibility); };
+    hero?.addEventListener('pointermove', onMove, { passive: true });
+    hero?.addEventListener('pointerleave', onLeave);
+    document.addEventListener('visibilitychange', resume);
+    motionPreference.addEventListener('change', onMotionChange);
+    return () => {
+      running = false;
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      io.disconnect();
+      hero?.removeEventListener('pointermove', onMove);
+      hero?.removeEventListener('pointerleave', onLeave);
+      document.removeEventListener('visibilitychange', resume);
+      motionPreference.removeEventListener('change', onMotionChange);
+    };
   }, []);
   return <canvas ref={canvasRef} className="hero-canvas" aria-label={label} role="img" />;
 }

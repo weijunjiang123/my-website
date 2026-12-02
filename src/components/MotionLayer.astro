@@ -5,6 +5,7 @@
   const progress = document.querySelector<HTMLElement>('.scroll-progress i');
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let sectionLinks: HTMLAnchorElement[] = [];
+  let languageLinks: HTMLAnchorElement[] = [];
   let sections: HTMLElement[] = [];
   let parallaxItems: HTMLElement[] = [];
   let scrollFrame = 0;
@@ -50,6 +51,7 @@
     if (root.dataset.section === id) return;
     const nextIndex = sections.findIndex((section) => section.id === id);
     root.dataset.section = id;
+    for (const link of languageLinks) link.hash = id === 'top' ? '' : id;
     root.style.setProperty('--chapter-progress', String(nextIndex / Math.max(sections.length - 1, 1)));
     for (const section of sections) {
       const isCurrent = section.id === id;
@@ -65,6 +67,7 @@
 
   const initMotion = () => {
     sectionLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>('.site-header nav a[href^="#"]'));
+    languageLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>('.site-header .language-link'));
     sections = Array.from(document.querySelectorAll<HTMLElement>('main > section[id]'));
     parallaxItems = Array.from(document.querySelectorAll<HTMLElement>('[data-scroll-parallax]'));
     const sectionCounts = new Map<Element, number>();

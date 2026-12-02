@@ -1,0 +1,245 @@
+---
+// Creative interactive touches — Apple-inspired delight
+// 1. Cursor spotlight: soft indigo glow follows the pointer
+// 2. Live Nanjing clock: ticking HH:MM:SS in hero meta
+// 3. Copy email to clipboard: tap email → silent copy + toast
+// 4. Easter egg: brand "W." clicked 3× shows a secret message
+import { type Locale } from '../data/translations';
+interface Props { lang?: Locale }
+const { lang = 'en' } = Astro.props;
+---
+
+<!-- Cursor spotlight — fixed layer, pointer-events: none -->
+<div class="cursor-spotlight" aria-hidden="true"></div>
+
+<!-- Toast for copy feedback -->
+<div class="copy-toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
+<!-- Easter egg overlay -->
+<div class="easter-egg" aria-hidden="true">
+  <span>{lang === 'zh' ? '你发现了彩蛋 🎉' : 'You found the easter egg 🎉'}</span>
+</div>
+
+<style>
+  /* ── Cursor spotlight ──────────────────────────────────────────────────── */
+  .cursor-spotlight {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background: radial-gradient(
+      circle 520px at var(--cx, -100%) var(--cy, -100%),
+      rgba(91, 92, 226, 0.06) 0%,
+      transparent 70%
+    );
+    opacity: 0;
+    transition: opacity 0.8s ease;
+    will-change: background;
+  }
+
+  /* ── Live time element ─────────────────────────────────────────────────── */
+  .hero-clock {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .hero-clock-dot {
+    display: block;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+    animation: clock-pulse 2.4s ease-in-out infinite;
+  }
+  @keyframes clock-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%       { opacity: 0.4; transform: scale(0.75); }
+  }
+
+  /* ── Copy toast ────────────────────────────────────────────────────────── */
+  .copy-toast {
+    position: fixed;
+    bottom: 2rem;
+    left: 50%;
+    transform: translateX(-50%) translateY(0.6rem);
+    padding: 0.52rem 1.1rem 0.48rem;
+    border-radius: 999px;
+    border: 1px solid rgba(91, 92, 226, 0.2);
+    background: rgba(247, 247, 245, 0.95);
+    color: var(--accent);
+    font: 500 0.65rem / 1 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 9999;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 8px 28px rgba(18, 19, 22, 0.10), inset 0 1px 0 rgba(255,255,255,0.9);
+    transition:
+      opacity 280ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 360ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .copy-toast.is-visible {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* ── Easter egg ────────────────────────────────────────────────────────── */
+  .easter-egg {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgba(91, 92, 226, 0.92);
+    color: #fff;
+    font: 600 1.4rem / 1 var(--sans);
+    letter-spacing: -0.02em;
+    pointer-events: none;
+    z-index: 9998;
+    opacity: 0;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: opacity 400ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .easter-egg.is-visible {
+    pointer-events: auto;
+    opacity: 1;
+  }
+  .easter-egg span {
+    transform: translateY(0.5rem);
+    transition: transform 500ms cubic-bezier(0.16, 1, 0.3, 1) 50ms;
+  }
+  .easter-egg.is-visible span { transform: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cursor-spotlight { display: none; }
+    .hero-clock-dot { animation: none; }
+    .copy-toast { transition: none; }
+    .easter-egg { transition: none; }
+    .easter-egg span { transition: none; }
+  }
+</style>
+
+<script>
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  // ── 1. Cursor spotlight ─────────────────────────────────────────────────
+  (() => {
+    const spotlight = document.querySelector<HTMLElement>('.cursor-spotlight');
+    if (!spotlight || reduceMotion.matches) return;
+
+    let raf = 0;
+    let cx = -1000, cy = -1000;
+    let tx = cx, ty = cy;
+
+    const tick = () => {
+      raf = 0;
+      cx += (tx - cx) * 0.065;
+      cy += (ty - cy) * 0.065;
+      spotlight.style.setProperty('--cx', `${cx.toFixed(1)}px`);
+      spotlight.style.setProperty('--cy', `${cy.toFixed(1)}px`);
+      if (Math.abs(tx - cx) > 0.3 || Math.abs(ty - cy) > 0.3) {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+
+    document.addEventListener('pointermove', (e) => {
+      tx = e.clientX; ty = e.clientY;
+      spotlight.style.opacity = '1';
+      if (!raf) raf = requestAnimationFrame(tick);
+    }, { passive: true });
+
+    document.addEventListener('pointerleave', () => {
+      spotlight.style.opacity = '0';
+    });
+  })();
+
+  // ── 2. Live Nanjing clock in hero-meta ─────────────────────────────────
+  (() => {
+    const heroMeta = document.querySelector<HTMLElement>('.hero-meta');
+    if (!heroMeta) return;
+
+    const clockEl = document.createElement('span');
+    clockEl.className = 'hero-clock mono';
+    clockEl.setAttribute('aria-label', 'Current time in Nanjing (UTC+8)');
+    clockEl.innerHTML = `<i class="hero-clock-dot" aria-hidden="true"></i><time class="hero-clock-value"></time>`;
+    heroMeta.appendChild(clockEl);
+
+    const timeEl = clockEl.querySelector<HTMLElement>('.hero-clock-value');
+    const update = () => {
+      if (!timeEl) return;
+      const d = new Date();
+      // Offset to UTC+8
+      const utc8 = new Date(d.getTime() + (d.getTimezoneOffset() + 480) * 60000);
+      const h = String(utc8.getHours()).padStart(2, '0');
+      const m = String(utc8.getMinutes()).padStart(2, '0');
+      const s = String(utc8.getSeconds()).padStart(2, '0');
+      timeEl.textContent = `${h}:${m}:${s}`;
+      timeEl.setAttribute('datetime', utc8.toISOString());
+    };
+    update();
+    setInterval(update, 1000);
+  })();
+
+  // ── 3. Copy email on click ─────────────────────────────────────────────
+  (() => {
+    const emailLinks = document.querySelectorAll<HTMLAnchorElement>('a[href^="mailto:"]');
+    const toast = document.querySelector<HTMLElement>('.copy-toast');
+    if (!toast) return;
+
+    let hideTimer = 0;
+    const showToast = (msg: string) => {
+      toast.textContent = msg;
+      toast.classList.add('is-visible');
+      clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => toast.classList.remove('is-visible'), 2000);
+    };
+
+    emailLinks.forEach((link) => {
+      link.addEventListener('click', (e) => {
+        const email = link.href.replace('mailto:', '');
+        if (!navigator.clipboard) return; // let default open
+        e.preventDefault();
+        navigator.clipboard.writeText(email).then(() => {
+          showToast('Email copied ✓');
+        }).catch(() => {
+          window.location.href = link.href; // fallback
+        });
+      });
+    });
+  })();
+
+  // ── 4. Easter egg: click brand "W." 3× quickly ─────────────────────────
+  (() => {
+    const brand = document.querySelector<HTMLElement>('.brand');
+    const egg = document.querySelector<HTMLElement>('.easter-egg');
+    if (!brand || !egg) return;
+
+    let clicks = 0, resetTimer = 0;
+
+    brand.addEventListener('click', (e) => {
+      // Only trigger if not a scroll-to-top navigation intent
+      clicks++;
+      clearTimeout(resetTimer);
+      resetTimer = window.setTimeout(() => { clicks = 0; }, 600);
+
+      if (clicks >= 3) {
+        clicks = 0;
+        e.preventDefault();
+        egg.classList.add('is-visible');
+        // Auto-dismiss after 2.4s
+        setTimeout(() => egg.classList.remove('is-visible'), 2400);
+      }
+    });
+
+    // Click anywhere to dismiss early
+    egg.addEventListener('click', () => egg.classList.remove('is-visible'));
+  })();
+</script>

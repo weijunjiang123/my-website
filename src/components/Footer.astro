@@ -3,9 +3,71 @@ import { translations, type Locale } from '../data/translations';
 interface Props { lang?: Locale }
 const { lang = 'en' } = Astro.props;
 const t = translations[lang].footer;
+const year = new Date().getFullYear();
 ---
 <footer class="site-footer shell mono">
-  <span>{t.identity}</span>
-  <a href="#top">{t.back}</a>
-  <span>© 2026</span>
+  <span class="footer-identity">
+    {t.identity}
+    <span class="footer-available" aria-label={lang === 'zh' ? '接受合作' : 'Available for work'}>
+      <i aria-hidden="true"></i>{lang === 'zh' ? '接受合作' : 'Open to work'}
+    </span>
+  </span>
+  <a href="#top" class="footer-back">{t.back}</a>
+  <span>© {year}</span>
 </footer>
+
+<style>
+  .footer-identity {
+    display: flex;
+    align-items: center;
+    gap: 1.2rem;
+    flex-wrap: wrap;
+  }
+  .footer-available {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    padding: .3rem .62rem .28rem;
+    border-radius: 999px;
+    border: 1px solid rgba(91,92,226,.22);
+    background: rgba(91,92,226,.07);
+    color: var(--accent);
+    font-size: .56rem;
+    letter-spacing: .07em;
+    white-space: nowrap;
+  }
+  .footer-available i {
+    display: block;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: pulse-dot 2.4s ease-in-out infinite;
+    flex-shrink: 0;
+  }
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%       { opacity: .55; transform: scale(.75); }
+  }
+  .footer-back {
+    position: relative;
+    padding-block: .4rem;
+  }
+  .footer-back::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background: currentColor;
+    transform: scaleX(0);
+    transform-origin: right;
+    transition: transform var(--motion-medium) var(--ease);
+  }
+  .footer-back:hover::after {
+    transform: scaleX(1);
+    transform-origin: left;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .footer-available i { animation: none; }
+  }
+</style>

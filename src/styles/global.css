@@ -943,6 +943,16 @@ main > section { min-height: auto; scroll-margin-top: 0; scroll-snap-align: none
   .site-footer { min-height: 9rem; }
 }
 
+.preview-foot .preview-return { display: none; }
+@media (max-width: 1024px) {
+  .project-preview, .project-row { scroll-margin-top: .65rem; }
+  .preview-foot { align-items: center; }
+  .preview-foot .preview-category { display: none; }
+  .preview-foot a { min-height: 2.75rem; font-size: .72rem; }
+  .preview-foot .preview-return { display: inline-flex; color: var(--muted); }
+  .preview-foot .preview-return span { color: var(--accent); }
+}
+
 .preview-swap,
 .life-swap { opacity: 0; visibility: hidden; pointer-events: none; transform: translate3d(0,.55rem,0); transition: opacity .32s ease, transform .42s var(--ease-out), visibility 0s linear .42s; }
 .preview-swap.is-active,
@@ -958,4 +968,242 @@ main > section { min-height: auto; scroll-margin-top: 0; scroll-snap-align: none
   .preview-swap, .life-swap { transform: none !important; transition: none !important; }
   .repository-visual, .stack-diagram, .hero-title-stage, .hero-bottom, .hero-visual { transform: none !important; }
   .js [data-reveal], .js [data-reveal].is-visible { opacity: 1 !important; transform: none !important; filter: none !important; }
+}
+
+/* ─── Visual Polish Pass ───────────────────────────────────────────────────── */
+
+/* Hero: richer ambient gradient blob + slight text gradient on the name */
+.hero::before {
+  background: radial-gradient(ellipse 60% 55% at 55% 40%, rgba(91,92,226,.13), rgba(120,80,220,.06) 48%, transparent 72%);
+  filter: blur(22px);
+  opacity: .9;
+  animation: hero-blob-drift 12s ease-in-out infinite alternate;
+}
+@keyframes hero-blob-drift {
+  from { transform: rotate(-12deg) scale(1); }
+  to   { transform: rotate(-6deg) scale(1.07) translate(2%, 1.5%); }
+}
+
+/* Hero letter gradient removed — conflicts with variable font weight animation */
+
+/* Project rows: cleaner active state with a left accent glow */
+.project-row.is-active {
+  background: linear-gradient(90deg, rgba(91,92,226,.07) 0%, rgba(255,255,255,.64) 60%);
+}
+.project-row.is-active::after {
+  box-shadow: 2px 0 12px rgba(91,92,226,.22);
+}
+
+/* About notes: add a soft top border divider between items on desktop */
+@media (min-width: 641px) {
+  .about-notes div + div {
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border-soft);
+  }
+}
+
+/* About accent span: animated gradient shimmer */
+.about-copy span {
+  background: linear-gradient(120deg, var(--accent) 0%, #9b6dff 55%, var(--accent) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: accent-shimmer 6s ease-in-out infinite;
+}
+@keyframes accent-shimmer {
+  0%, 100% { background-position: 0% 50%; }
+  50%       { background-position: 100% 50%; }
+}
+
+/* Contact section: softer, warmer background gradient */
+.contact-section {
+  background: linear-gradient(170deg, var(--paper) 0%, rgba(91,92,226,.032) 100%);
+}
+
+/* Footer: gentle accent tint + better visual separation */
+.site-footer {
+  background: linear-gradient(90deg, rgba(91,92,226,.04) 0%, rgba(91,92,226,.02) 100%);
+  border-top: 1px solid rgba(18,19,22,.06);
+}
+
+/* Stack architecture panel: subtle inner glow */
+.stack-architecture {
+  box-shadow: var(--shadow-soft), inset 0 0 0 1px rgba(255,255,255,.65), inset 0 1px 0 rgba(255,255,255,.88);
+}
+
+/* Scroll progress bar: gradient accent */
+.scroll-progress i {
+  background: linear-gradient(90deg, var(--accent), #9b6dff, var(--accent));
+  background-size: 200% 100%;
+  animation: progress-flow 3s linear infinite;
+}
+@keyframes progress-flow {
+  from { background-position: 0% 0%; }
+  to   { background-position: 200% 0%; }
+}
+
+/* Section headings: slightly warmer muted color */
+.section-heading { color: #2f3036; }
+
+/* Life section: richer dark gradient */
+.life-section {
+  background: radial-gradient(circle at 68% 38%, rgba(91,92,226,.14), transparent 36%),
+              radial-gradient(circle at 20% 70%, rgba(60,40,160,.09), transparent 30%),
+              linear-gradient(180deg, #16171b 0%, var(--dark) 8%, var(--dark) 92%, #131417 100%);
+}
+
+/* Project preview panel: very subtle inner shimmer */
+.project-preview::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(135deg, rgba(255,255,255,.18) 0%, transparent 50%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Mobile menu: improved open state */
+@media (max-width: 640px) {
+  .mobile-menu[open] nav {
+    animation: menu-drop .22s var(--ease-out) both;
+  }
+  @keyframes menu-drop {
+    from { opacity: 0; transform: translateY(-8px) scale(.97); }
+    to   { opacity: 1; transform: none; }
+  }
+}
+
+/* Coordinate ring: subtle accent tint */
+.coordinates {
+  border: 1px solid rgba(91,92,226,.1);
+}
+
+/* Focus ring: more polished */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 3px;
+}
+
+/* Selection color refinement */
+::selection {
+  color: #fff;
+  background: rgba(91,92,226,.82);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero::before { animation: none; }
+  .about-copy span { animation: none; }
+  .scroll-progress i { animation: none; }
+}
+
+/* ─── Visual Upgrade Pass 2 ─────────────────────────────────────────────────── */
+
+/* Remove old about-notes styles that conflict with new card layout */
+.about-notes { all: unset; }
+
+/* Hero badge spacing */
+.hero-title-stage { display: flex; flex-direction: column; align-items: flex-start; }
+
+/* About grid: allow taller right column */
+.about-grid {
+  align-items: start !important;
+}
+
+/* Contact section — reset old layout overrides */
+.contact-main > p { display: none; } /* hidden — headline now rendered inside .contact-copy-col */
+.coordinates {
+  min-height: 0 !important;
+  width: auto !important;
+  justify-self: auto !important;
+  padding: 1rem 1.1rem !important;
+  border-radius: var(--radius-panel) !important;
+  background: rgba(91,92,226,.05) !important;
+  border: 1px solid rgba(91,92,226,.1) !important;
+  display: flex;
+  flex-direction: column;
+  gap: .4rem;
+}
+.coordinates::before,
+.coordinates::after,
+.coordinates .target::before,
+.coordinates .target::after,
+.coordinates .target i { display: none !important; }
+.coordinates .target {
+  position: static !important;
+  width: 7px !important;
+  height: 7px !important;
+  margin-bottom: .3rem;
+  background: var(--accent) !important;
+  transform: none !important;
+}
+.coordinates strong,
+.coordinates > span:last-child { margin-left: 0 !important; }
+.coordinates strong { margin-top: 0 !important; font-size: .78rem; color: var(--ink); }
+.coordinates > span:last-child { font-size: .64rem; color: var(--muted); }
+
+/* Section divider lines — subtle gradient */
+.section-heading::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--ink) 0%, transparent 100%);
+  opacity: .1;
+}
+
+/* Work section — project row left accent glow on active */
+.project-row.is-active::after {
+  box-shadow: 2px 0 10px rgba(91,92,226,.18);
+}
+
+/* Stack group hover — richer accent strip */
+.stack-group::before {
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+}
+
+/* Footer refinement */
+.site-footer {
+  font-size: .64rem;
+  letter-spacing: .04em;
+}
+
+/* Scroll progress: gradient */
+.scroll-progress i {
+  background: linear-gradient(90deg, var(--accent), #9b6dff, var(--accent));
+  background-size: 200% 100%;
+  animation: progress-flow 3s linear infinite;
+}
+@keyframes progress-flow {
+  from { background-position: 0%; }
+  to   { background-position: 200%; }
+}
+
+/* Life section gradient */
+.life-section {
+  background: radial-gradient(circle at 68% 38%, rgba(91,92,226,.14), transparent 36%),
+              radial-gradient(circle at 20% 70%, rgba(60,40,160,.09), transparent 30%),
+              linear-gradient(180deg, #16171b 0%, var(--dark) 8%, var(--dark) 92%, #131417 100%) !important;
+}
+
+/* Contact section warm tint */
+.contact-section {
+  background: linear-gradient(170deg, var(--paper) 0%, rgba(91,92,226,.028) 100%);
+}
+
+/* Smooth section transitions */
+main > section {
+  transition: none;
+}
+
+/* Mobile: hide old contact layout */
+@media (max-width: 640px) {
+  .coordinates { width: 100% !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-progress i { animation: none; }
 }

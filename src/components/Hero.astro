@@ -10,6 +10,9 @@ const heroWords = lang === 'en' ? t.statement.split(' ') : [];
 <section class="hero shell" id="top" aria-labelledby="hero-title">
   <div class="hero-visual"><HeroInteractive label={t.graphLabel} client:load /></div>
   <div class="hero-title-stage" data-reveal>
+    <div class="hero-badge mono" aria-label={(t as any).badgeLabel}>
+      <i aria-hidden="true"></i>{(t as any).badge}
+    </div>
     <h1 id="hero-title" aria-label="WEIJUN">{heroLetters.map((letter, index) => <span class="hero-letter" aria-hidden="true" style={`--letter-index:${index}`}>{letter}</span>)}</h1>
   </div>
   <div class="hero-bottom" data-reveal>
@@ -22,6 +25,47 @@ const heroWords = lang === 'en' ? t.statement.split(' ') : [];
     <a class="explore-link mono" href="#work">{t.explore} <span aria-hidden="true">↓</span></a>
   </div>
 </section>
+
+<style>
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: .42rem;
+    margin-bottom: 1.4rem;
+    padding: .34rem .72rem .3rem;
+    border-radius: 999px;
+    border: 1px solid rgba(91,92,226,.28);
+    background: rgba(91,92,226,.08);
+    color: var(--accent);
+    font-size: .6rem;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    opacity: 0;
+    animation: badge-in 600ms var(--ease-out) 200ms both;
+  }
+  .hero-badge i {
+    display: block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 0 rgba(91,92,226,.5);
+    animation: badge-pulse 2.6s ease-in-out 800ms infinite;
+    flex-shrink: 0;
+  }
+  @keyframes badge-in {
+    from { opacity: 0; transform: translateY(8px) scale(.94); }
+    to   { opacity: 1; transform: none; }
+  }
+  @keyframes badge-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(91,92,226,.5); }
+    50%       { box-shadow: 0 0 0 5px rgba(91,92,226,0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hero-badge { animation: none; opacity: 1; }
+    .hero-badge i { animation: none; }
+  }
+</style>
 
 <script>
   const hero = document.querySelector<HTMLElement>('.hero');

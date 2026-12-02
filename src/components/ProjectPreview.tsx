@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, GitFork, Star } from 'lucide-react';
 import { githubUsername, type Project } from '../data/projects';
 
-type WorkCopy = { publicLabel: string; repositoryLabel: string; updatedLabel: string; outcomeLabel: string; technologyLabel: string; };
+type WorkCopy = { publicLabel: string; repositoryLabel: string; updatedLabel: string; outcomeLabel: string; technologyLabel: string; previewLabel: string; returnLabel: string; };
 type GitHubRepository = { name: string; description: string | null; html_url: string; language: string | null; stargazers_count: number; forks_count: number; created_at: string; };
 
 function mergeGitHubData(projects: Project[], repositories: GitHubRepository[]) {
@@ -32,6 +32,7 @@ export default function ProjectPreview({ projects: initialProjects, copy }: { pr
   const [projects, setProjects] = useState(initialProjects);
   const [active, setActive] = useState(0);
   const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const previewRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -59,7 +60,7 @@ export default function ProjectPreview({ projects: initialProjects, copy }: { pr
     let frame = 0;
     const updateFromScroll = () => {
       frame = 0;
-      if (!desktop.matches) return;
+      if (!desktop.matches || previewRef.current?.contains(document.activeElement)) return;
       const focusedIndex = rowRefs.current.findIndex((row) => row === document.activeElement);
       if (focusedIndex >= 0) {
         setActive(focusedIndex);
@@ -88,14 +89,14 @@ export default function ProjectPreview({ projects: initialProjects, copy }: { pr
   }, []);
 
   return <div className="work-interactive">
-    <ul className="project-list">
-      {projects.map((project, index) => <li key={project.id}><button ref={(node) => { rowRefs.current[index] = node; }} data-project-index={index} type="button" className={`project-row ${active===index?'is-active':''}`} onPointerEnter={(event)=>event.pointerType!=='touch'&&setActive(index)} onFocus={()=>setActive(index)} onClick={()=>setActive(index)} aria-pressed={active===index}>
+    <ul className="project-list" id="project-list" tabIndex={-1}>
+      {projects.map((project, index) => <li key={project.id}><button ref={(node) => { rowRefs.current[index] = node; }} data-project-index={index} type="button" className={`project-row ${active===index?'is-active':''}`} aria-controls="project-preview" aria-pressed={active===index}>
         <span className="project-index mono">{project.id}</span>
         <span className="project-copy"><span className="project-title">{project.title} <ArrowUpRight aria-hidden="true" /></span><span className="project-category mono">{project.category}</span></span>
         <span className="project-year mono">{project.year}</span>
       </button></li>)}
     </ul>
-    <div className="project-preview" aria-live="polite">
+    <div className="project-preview" id="project-preview" ref={previewRef} role="region" aria-label={copy.previewLabel} tabIndex={-1} aria-live="polite">
       {projects.map((project, index) => <div
         key={project.id}
         className={`preview-inner preview-swap ${active===index?'is-active':''}`}
@@ -105,7 +106,11 @@ export default function ProjectPreview({ projects: initialProjects, copy }: { pr
       >
         <div className="preview-head mono"><span>{copy.updatedLabel}</span><span>{project.id} / {String(projects.length).padStart(2, '0')}</span></div>
         <RepositoryVisual project={project} copy={copy} />
-        <div className="preview-foot mono"><span>{project.category}</span><a href={project.url} target="_blank" rel="noreferrer">{copy.repositoryLabel} <ArrowUpRight aria-hidden="true" /></a></div>
+        <div className="preview-foot mono">
+          <span className="preview-category">{project.category}</span>
+          <a className="preview-return" href="#project-list" data-project-return><span aria-hidden="true">↑</span> {copy.returnLabel}</a>
+          <a href={project.url} target="_blank" rel="noreferrer">{copy.repositoryLabel} <ArrowUpRight aria-hidden="true" /></a>
+        </div>
       </div>)}
     </div>
   </div>;

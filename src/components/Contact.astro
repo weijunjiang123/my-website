@@ -4,23 +4,205 @@ import { translations, type Locale } from '../data/translations';
 interface Props { lang?: Locale }
 const { lang = 'en' } = Astro.props;
 const t = translations[lang].contact;
+const ta = t as any;
 const contactWords = lang === 'en' ? t.statement.split(' ') : [];
 ---
 <section class="section contact-section shell" id="contact" aria-labelledby="contact-title">
   <div class="section-heading mono" data-reveal><span>05</span><h2 id="contact-title">{t.heading}</h2><span>{t.meta}</span></div>
+
   <div class="contact-main">
-    <p data-reveal>{lang === 'zh'
-      ? <><span class="contact-phrase" style="--word-index:0">欢迎有意思的交流，</span><br/><span class="contact-phrase" style="--word-index:1">也欢迎新的可能。</span></>
-      : contactWords.map((word, index) => <><span class="contact-word" style={`--word-index:${index}`}>{word}</span>{index < contactWords.length - 1 ? ' ' : ''}</>)
-    }</p>
-    <div class="coordinates mono" aria-label={t.locationLabel} data-reveal>
-      <span class="target" aria-hidden="true"><i></i></span>
-      <strong>{lang === 'zh' ? '中国 · 南京' : 'Nanjing, China'}</strong><span>{profile.coordinates}</span>
+    <div class="contact-copy-col" data-reveal>
+      <p class="contact-headline">{lang === 'zh'
+        ? <><span class="contact-phrase" style="--word-index:0">欢迎有意思的交流，</span><br/><span class="contact-phrase" style="--word-index:1">也欢迎新的可能。</span></>
+        : contactWords.map((word, index) => <><span class="contact-word" style={`--word-index:${index}`}>{word}</span>{index < contactWords.length - 1 ? ' ' : ''}</>)
+      }</p>
+      {ta.sub && <p class="contact-sub">{ta.sub}</p>}
+
+      <div class="contact-links mono" data-reveal>
+        <a href={profile.email} class="contact-link">
+          <span class="cl-icon" aria-hidden="true">✉</span>
+          <span class="cl-label">{t.email}</span>
+          <span class="cl-arrow">↗</span>
+        </a>
+        <a href={profile.github} target="_blank" rel="noreferrer" class="contact-link">
+          <span class="cl-icon" aria-hidden="true">⌥</span>
+          <span class="cl-label">{t.github}</span>
+          <span class="cl-arrow">↗</span>
+        </a>
+        <a href={profile.linkedin} target="_blank" rel="noreferrer" class="contact-link">
+          <span class="cl-icon" aria-hidden="true">◈</span>
+          <span class="cl-label">{t.linkedin}</span>
+          <span class="cl-arrow">↗</span>
+        </a>
+      </div>
+    </div>
+
+    <div class="contact-info-col mono" data-reveal>
+      <div class="coordinates" aria-label={t.locationLabel}>
+        <span class="target" aria-hidden="true"><i></i></span>
+        <strong>{lang === 'zh' ? '中国 · 南京' : 'Nanjing, China'}</strong>
+        <span>{profile.coordinates}</span>
+      </div>
+
+      <div class="contact-meta-cards">
+        <div class="contact-meta-card">
+          <span class="cmc-label">{lang === 'zh' ? '响应时间' : 'Response time'}</span>
+          <span class="cmc-value">{lang === 'zh' ? '通常 24h 内' : 'Within 24 hours'}</span>
+        </div>
+        <div class="contact-meta-card">
+          <span class="cmc-label">{lang === 'zh' ? '时区' : 'Timezone'}</span>
+          <span class="cmc-value">UTC +8 · CST</span>
+        </div>
+        <div class="contact-meta-card is-open">
+          <span class="cmc-label">{lang === 'zh' ? '状态' : 'Status'}</span>
+          <span class="cmc-value available-dot"><i aria-hidden="true"></i>{lang === 'zh' ? '接受合作' : 'Open to work'}</span>
+        </div>
+      </div>
     </div>
   </div>
-  <div class="contact-links mono" data-reveal>
-    <a href={profile.email}>{t.email} <span>↗</span></a>
-    <a href={profile.github} target="_blank" rel="noreferrer">{t.github} <span>↗</span></a>
-    <a href={profile.linkedin} target="_blank" rel="noreferrer">{t.linkedin} <span>↗</span></a>
-  </div>
 </section>
+
+<style>
+  .contact-main {
+    display: grid;
+    grid-template-columns: 1.3fr .7fr;
+    align-items: start;
+    gap: clamp(3rem, 6vw, 7rem);
+    padding-top: clamp(2.5rem, 4vw, 4rem);
+  }
+  .contact-copy-col {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(1.5rem, 2.5vw, 2.5rem);
+  }
+  .contact-headline {
+    margin: 0;
+    font-size: clamp(3.5rem, 7vw, 9rem);
+    line-height: .86;
+    letter-spacing: -.06em;
+  }
+  .contact-sub {
+    margin: 0;
+    max-width: 38rem;
+    color: var(--muted);
+    font-size: clamp(.92rem, 1.05vw, 1.08rem);
+    line-height: 1.72;
+    letter-spacing: -.01em;
+  }
+
+  /* Contact links — card style */
+  .contact-links {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    overflow: hidden;
+    background: rgba(255,255,255,.45);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.85);
+  }
+  .contact-link {
+    display: flex;
+    align-items: center;
+    gap: .85rem;
+    padding: .95rem 1.15rem;
+    border-bottom: 1px solid var(--line);
+    font-size: .72rem;
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    color: var(--ink);
+    transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+    text-decoration: none;
+  }
+  .contact-link:last-child { border-bottom: 0; }
+  .contact-link:hover, .contact-link:focus-visible {
+    background: rgba(91,92,226,.06);
+    color: var(--accent);
+  }
+  .cl-icon {
+    width: 1.6rem;
+    text-align: center;
+    color: var(--muted);
+    font-size: .9rem;
+    transition: color var(--motion-fast) ease;
+  }
+  .contact-link:hover .cl-icon { color: var(--accent); }
+  .cl-label { flex: 1; }
+  .cl-arrow {
+    color: var(--accent);
+    opacity: 0;
+    transform: translate(-4px, 4px);
+    transition: opacity var(--motion-fast) ease, transform var(--motion-medium) var(--ease-out);
+  }
+  .contact-link:hover .cl-arrow,
+  .contact-link:focus-visible .cl-arrow {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* Info column */
+  .contact-info-col {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    padding-top: .5rem;
+  }
+  .contact-meta-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    overflow: hidden;
+    background: rgba(255,255,255,.45);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.85);
+  }
+  .contact-meta-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: .75rem;
+    padding: .8rem 1.1rem;
+    border-bottom: 1px solid var(--line);
+    font-size: .64rem;
+  }
+  .contact-meta-card:last-child { border-bottom: 0; }
+  .cmc-label {
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .cmc-value { color: var(--ink); }
+  .available-dot {
+    display: inline-flex;
+    align-items: center;
+    gap: .38rem;
+    color: var(--accent);
+  }
+  .available-dot i {
+    display: block;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: dot-pulse 2.4s ease-in-out infinite;
+    flex-shrink: 0;
+  }
+  @keyframes dot-pulse {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: .35; }
+  }
+
+  @media (max-width: 1024px) {
+    .contact-main { grid-template-columns: 1fr; gap: 3rem; }
+  }
+  @media (max-width: 640px) {
+    .contact-headline { font-size: clamp(2.8rem, 13vw, 5rem); }
+    .contact-sub { font-size: .92rem; }
+    .contact-link { padding: .85rem 1rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .available-dot i { animation: none; }
+  }
+</style>
