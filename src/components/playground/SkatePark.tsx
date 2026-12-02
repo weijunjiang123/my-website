@@ -1,0 +1,534 @@
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import {
+  ArrowUpRight,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  CornerUpLeft,
+  RotateCcw,
+  RotateCw,
+  Trash2,
+  Volume2,
+  VolumeX,
+  CircleHelp,
+  X,
+} from "lucide-react";
+import type { SkateEngine, Telemetry } from "./skate/engine";
+import type { SimulationInput } from "./skate/physics";
+import {
+  newDefaultProps,
+  PROP_KINDS,
+  type ParkMode,
+  type ParkProp,
+  type ParkTheme,
+  type PropKind,
+} from "./skate/types";
+import { skateCopy } from "./skate/copy";
+import "./SkatePark.css";
+
+const THEMES: ParkTheme[] = ["plaza", "warehouse", "rooftop"];
+const EMPTY: Telemetry = {
+  x: -5,
+  z: 0.3,
+  y: 0,
+  speed: 0,
+  grounded: true,
+  action: "",
+  grinding: false,
+  labelX: 0,
+  labelY: 0,
+};
+type Locale = "en" | "zh";
+
+export default function SkatePark({ lang }: { lang: Locale }) {
+  const t = skateCopy[lang];
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const engine = useRef<SkateEngine | null>(null);
+  const [mode, setMode] = useState<ParkMode>("build");
+  const [theme, setTheme] = useState<ParkTheme>("plaza");
+  const [props, setProps] = useState<ParkProp[]>(newDefaultProps);
+  const [selected, setSelected] = useState<string | null>("table-1");
+  const [placement, setPlacement] = useState<PropKind | null>(null);
+  const [thumbnails, setThumbnails] = useState<
+    Partial<Record<PropKind, string>>
+  >({});
+  const [canUndo, setCanUndo] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState(false);
+  const [sound, setSound] = useState(true);
+  const [notice, setNotice] = useState("");
+  const [telemetry, setTelemetry] = useState(EMPTY);
+  const [hasFocus, setHasFocus] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    let stopped = false;
+    const initialise = async () => {
+      try {
+        const { SkateEngine } = await import("./skate/engine");
+        if (stopped || !canvas.current) return;
+        const instance = new SkateEngine(canvas.current, {
+          onLayout: (items, undo) => {
+            setProps(items);
+            setCanUndo(undo);
+          },
+          onSelect: setSelected,
+          onPlacement: setPlacement,
+          onTelemetry: setTelemetry,
+          onReady: (thumbs) => {
+            setThumbnails(thumbs);
+            setReady(true);
+          },
+          onNotice: (value) => {
+            setNotice(
+              value === "full"
+                ? t.full
+                : value === "placed"
+                  ? t.placed
+                  : t.restored,
+            );
+            if (noticeTimer.current) clearTimeout(noticeTimer.current);
+            noticeTimer.current = setTimeout(() => setNotice(""), 2400);
+          },
+        });
+        if (stopped) instance.destroy();
+        else engine.current = instance;
+      } catch (cause) {
+        console.error("Skatepark could not start", cause);
+        if (!stopped) setError(true);
+      }
+    };
+    void initialise();
+    return () => {
+      stopped = true;
+      engine.current?.destroy();
+      engine.current = null;
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    };
+  }, [t.full, t.placed, t.restored]);
+
+  function switchMode() {
+    if (!ready) return;
+    const next = mode === "build" ? "play" : "build";
+    engine.current?.setMode(next);
+    setMode(next);
+    setHasFocus(true);
+    setNotice("");
+    setHelpOpen(false);
+  }
+  function choose(kind: PropKind) {
+    engine.current?.setPlacement(placement === kind ? null : kind);
+    canvas.current?.focus({ preventScroll: true });
+  }
+  function touchJump(trick: "ollie" | "kickflip" | "heelflip" = "ollie") {
+    engine.current?.jump(trick);
+    canvas.current?.focus({ preventScroll: true });
+  }
+  function pressControl(
+    event: PointerEvent<HTMLButtonElement>,
+    control: keyof SimulationInput,
+    value: boolean,
+  ) {
+    event.preventDefault();
+    if (value) event.currentTarget.setPointerCapture(event.pointerId);
+    engine.current?.setControl(control, value, event.pointerId);
+  }
+  const activeProp = props.find((prop) => prop.id === selected);
+
+  return (
+    <div
+      className={`skate-app is-${mode}`}
+      data-mode={mode}
+      data-prop-count={props.length}
+      data-theme={theme}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && helpOpen) {
+          setHelpOpen(false);
+          canvas.current?.focus({ preventScroll: true });
+        }
+      }}
+    >
+      <div className="skate-toolbar">
+        <h1>
+          {t.title}
+          <span aria-hidden="true">.</span>
+        </h1>
+        <label className="skate-scene-label">
+          <span className="skate-sr-only">{t.scene}</span>
+          <select
+            aria-label={t.scene}
+            value={theme}
+            disabled={!ready}
+            onChange={(event) => {
+              const next = event.currentTarget.value as ParkTheme;
+              setTheme(next);
+              engine.current?.setTheme(next);
+              canvas.current?.focus({ preventScroll: true });
+            }}
+          >
+            {THEMES.map((value) => (
+              <option key={value} value={value}>
+                {t.scenes[value]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className={`skate-mode-button${mode === "play" ? " is-outline" : ""}`}
+          disabled={!ready}
+          onClick={switchMode}
+        >
+          {mode === "build" ? t.start : t.build}
+          {mode === "build" && <ArrowUpRight size={19} aria-hidden="true" />}
+        </button>
+      </div>
+      <div className="skate-workspace">
+        {mode === "build" && (
+          <aside className="skate-prop-library" aria-label={t.props}>
+            <div className="skate-library-heading">
+              <h2>{t.props}</h2>
+              <div>
+                <button
+                  type="button"
+                  title={t.undo}
+                  aria-label={t.undo}
+                  disabled={!canUndo}
+                  onClick={() => {
+                    engine.current?.undo();
+                    canvas.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <CornerUpLeft size={17} />
+                </button>
+                <button
+                  type="button"
+                  title={t.reset}
+                  aria-label={t.reset}
+                  disabled={!ready}
+                  onClick={() => {
+                    engine.current?.resetLayout();
+                    canvas.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <RotateCcw size={16} />
+                </button>
+              </div>
+            </div>
+            <div className="skate-prop-grid">
+              {PROP_KINDS.map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={`skate-prop-card${placement === kind ? " is-active" : ""}`}
+                  draggable={ready}
+                  disabled={!ready}
+                  aria-pressed={placement === kind}
+                  aria-label={`${lang === "zh" ? "放置" : "Place"}${lang === "zh" ? "" : " "}${t.kinds[kind]}`}
+                  onClick={() => choose(kind)}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData("text/plain", kind);
+                    event.dataTransfer.effectAllowed = "copy";
+                    engine.current?.setPlacement(kind);
+                  }}
+                  onDragEnd={() => engine.current?.setPlacement(null)}
+                >
+                  <span className="skate-prop-preview">
+                    {thumbnails[kind] && (
+                      <img
+                        src={thumbnails[kind]}
+                        alt=""
+                        draggable={false}
+                        width="240"
+                        height="170"
+                      />
+                    )}
+                  </span>
+                  <span>{t.kinds[kind]}</span>
+                </button>
+              ))}
+            </div>
+            <p className="skate-library-hint">{t.tapPlace}</p>
+          </aside>
+        )}
+        <div
+          className="skate-viewport"
+          onDragOver={(event) => {
+            if (mode === "build") {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "copy";
+              engine.current?.previewPlacement(event.clientX, event.clientY);
+            }
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            if (
+              mode === "build" &&
+              PROP_KINDS.includes(
+                event.dataTransfer.getData("text/plain") as PropKind,
+              )
+            )
+              engine.current?.placeAt(event.clientX, event.clientY);
+          }}
+        >
+          <canvas
+            ref={canvas}
+            className="skate-canvas"
+            tabIndex={0}
+            role="application"
+            aria-label={t.canvas}
+            aria-describedby="skate-instructions"
+            onFocus={() => setHasFocus(true)}
+            onBlur={() => setHasFocus(false)}
+          />
+          {!ready && !error && (
+            <div className="skate-loading" role="status">
+              <span className="skate-loading-wheel" aria-hidden="true" />
+              {t.loading}
+            </div>
+          )}
+          {error && (
+            <div className="skate-error" role="alert">
+              <p>{t.error}</p>
+              <button
+                type="button"
+                className="play-button"
+                onClick={() => window.location.reload()}
+              >
+                {t.retry}
+              </button>
+            </div>
+          )}
+          {ready && placement && (
+            <div className="skate-placement-hint">
+              <span>
+                {t.kinds[placement]} · {t.placing}
+              </span>
+              <button
+                type="button"
+                aria-label={lang === "zh" ? "取消放置" : "Cancel placement"}
+                onClick={() => engine.current?.setPlacement(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+          {ready && mode === "build" && activeProp && !placement && (
+            <div className="skate-selection-tools">
+              <span>{t.kinds[activeProp.kind]}</span>
+              {(activeProp.kind === "stairs" ||
+                activeProp.kind === "stairrail") && (
+                <span className="skate-approach-note">{t.approach}</span>
+              )}
+              <button
+                type="button"
+                title={t.rotate}
+                aria-label={t.rotate}
+                onClick={() => {
+                  engine.current?.rotateSelected();
+                  canvas.current?.focus({ preventScroll: true });
+                }}
+              >
+                <RotateCw size={17} />
+              </button>
+              <button
+                type="button"
+                title={t.remove}
+                aria-label={t.remove}
+                onClick={() => {
+                  engine.current?.deleteSelected();
+                  canvas.current?.focus({ preventScroll: true });
+                }}
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
+          )}
+          {mode === "play" && telemetry.action && (
+            <div
+              className="skate-trick"
+              role="status"
+              style={{
+                left: `${Math.max(90, telemetry.labelX)}px`,
+                top: `${Math.max(40, telemetry.labelY)}px`,
+              }}
+            >
+              {telemetry.action}
+            </div>
+          )}
+          {mode === "play" && !hasFocus && (
+            <button
+              type="button"
+              className="skate-focus-hint"
+              onClick={() => canvas.current?.focus()}
+            >
+              {t.focus}
+            </button>
+          )}
+          {mode === "play" && (
+            <div
+              className="skate-touch-controls"
+              aria-label={
+                lang === "zh" ? "触屏滑板操作" : "Touch skate controls"
+              }
+            >
+              <div className="skate-dpad">
+                {(
+                  [
+                    ["forward", t.forward, ArrowUp],
+                    ["left", t.left, ArrowLeft],
+                    ["backward", t.backward, ArrowDown],
+                    ["right", t.right, ArrowRight],
+                  ] as const
+                ).map(([key, label, Icon]) => (
+                  <button
+                    type="button"
+                    key={key}
+                    className={`direction-${key}`}
+                    aria-label={label}
+                    onPointerDown={(event) => pressControl(event, key, true)}
+                    onPointerUp={(event) => pressControl(event, key, false)}
+                    onPointerCancel={(event) => pressControl(event, key, false)}
+                    onLostPointerCapture={(event) =>
+                      engine.current?.setControl(key, false, event.pointerId)
+                    }
+                  >
+                    <Icon size={20} />
+                  </button>
+                ))}
+              </div>
+              <div className="skate-touch-tricks">
+                <button
+                  type="button"
+                  onPointerDown={(event) => {
+                    event.preventDefault();
+                    touchJump("kickflip");
+                  }}
+                  onClick={(event) => {
+                    if (event.detail === 0) touchJump("kickflip");
+                  }}
+                >
+                  Kickflip
+                </button>
+                <button
+                  type="button"
+                  onPointerDown={(event) => {
+                    event.preventDefault();
+                    touchJump("heelflip");
+                  }}
+                  onClick={(event) => {
+                    if (event.detail === 0) touchJump("heelflip");
+                  }}
+                >
+                  Heelflip
+                </button>
+                <button
+                  type="button"
+                  className="skate-touch-jump"
+                  onPointerDown={(event) => {
+                    event.preventDefault();
+                    touchJump();
+                  }}
+                  onClick={(event) => {
+                    if (event.detail === 0) touchJump();
+                  }}
+                >
+                  {t.jump}
+                </button>
+              </div>
+            </div>
+          )}
+          {notice && (
+            <div className="skate-notice" role="status">
+              {notice}
+            </div>
+          )}
+          {helpOpen && (
+            <section className="skate-help" aria-label={t.help}>
+              <div>
+                <strong>{t.help}</strong>
+                <button
+                  type="button"
+                  aria-label={lang === "zh" ? "关闭按键说明" : "Close controls"}
+                  onClick={() => {
+                    setHelpOpen(false);
+                    canvas.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              {t.helpLines.map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </section>
+          )}
+        </div>
+      </div>
+      <footer className="skate-controls-footer">
+        <div id="skate-instructions" className="skate-instructions">
+          {mode === "build" ? (
+            <>
+              <span>{t.buildHint}</span>
+              <span className="skate-orbit-hint">{t.orbitHint}</span>
+            </>
+          ) : (
+            <>
+              <span className="skate-touch-hint">{t.touchHint}</span>
+              <span>
+                <kbd>W A S D</kbd> {t.move}
+              </span>
+              <span>
+                <kbd>SPACE</kbd> {t.jump}
+              </span>
+              <span>
+                <kbd>J</kbd> Kickflip
+              </span>
+              <span>
+                <kbd>K</kbd> Heelflip
+              </span>
+              <button
+                type="button"
+                onClick={() => engine.current?.resetBoard()}
+              >
+                <kbd>R</kbd> {t.respawn}
+              </button>
+            </>
+          )}
+        </div>
+        <div className="skate-footer-actions">
+          {mode === "play" && (
+            <button
+              type="button"
+              className="skate-help-toggle"
+              aria-label={t.help}
+              aria-expanded={helpOpen}
+              onClick={() => {
+                setHelpOpen(!helpOpen);
+                if (helpOpen) canvas.current?.focus({ preventScroll: true });
+              }}
+            >
+              <CircleHelp size={19} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="skate-sound-button"
+            title={sound ? t.mute : t.sound}
+            aria-label={sound ? t.mute : t.sound}
+            aria-pressed={sound}
+            onClick={() => {
+              setSound((value) => !value);
+              engine.current?.setSound(!sound);
+              canvas.current?.focus({ preventScroll: true });
+            }}
+          >
+            {sound ? <Volume2 size={22} /> : <VolumeX size={22} />}
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+}

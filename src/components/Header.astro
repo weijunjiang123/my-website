@@ -13,6 +13,7 @@ const alternate = lang === 'en' ? 'zh' : 'en';
     <a href="#stack">{t.nav.stack}</a><span aria-hidden="true">/</span>
     <a href="#life">{t.nav.life}</a><span aria-hidden="true">/</span>
     <a href="#contact">{t.nav.contact}</a><span aria-hidden="true">/</span>
+    <a class="playground-nav" href={`${localePath(lang)}play/`}>{t.nav.play}<span aria-hidden="true"> ↗</span></a><span aria-hidden="true">/</span>
     <a class="language-link" href={localePath(alternate)} lang={alternate === 'zh' ? 'zh-CN' : 'en'} hreflang={alternate === 'zh' ? 'zh-CN' : 'en'}>{t.nav.language}</a>
   </nav>
   <div class="mobile-actions">
@@ -24,6 +25,7 @@ const alternate = lang === 'en' ? 'zh' : 'en';
         <a href="#stack">{t.nav.stack}</a>
         <a href="#life">{t.nav.life}</a>
         <a href="#contact">{t.nav.contact}</a>
+        <a class="playground-nav" href={`${localePath(lang)}play/`}>{t.nav.play} <span aria-hidden="true">↗</span></a>
       </nav>
     </details>
     <a class="mobile-language language-link" href={localePath(alternate)} lang={alternate === 'zh' ? 'zh-CN' : 'en'} hreflang={alternate === 'zh' ? 'zh-CN' : 'en'}>{t.nav.language}</a>

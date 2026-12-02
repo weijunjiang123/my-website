@@ -1,0 +1,8 @@
+---
+import ExperimentPage from '../../components/playground/ExperimentPage.astro';
+import SkatePage from '../../components/playground/SkatePage.astro';
+import { experiments } from '../../data/playground';
+export function getStaticPaths() { return experiments.map(experiment => ({ params: { experiment }, props: { experiment } })); }
+const { experiment } = Astro.props;
+---
+{experiment === 'skate' ? <SkatePage lang="en" /> : <ExperimentPage lang="en" experiment={experiment} />}

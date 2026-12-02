@@ -1104,9 +1104,6 @@ main > section { min-height: auto; scroll-margin-top: 0; scroll-snap-align: none
 /* Remove old about-notes styles that conflict with new card layout */
 .about-notes { all: unset; }
 
-/* Hero badge spacing */
-.hero-title-stage { display: flex; flex-direction: column; align-items: flex-start; }
-
 /* About grid: allow taller right column */
 .about-grid {
   align-items: start !important;

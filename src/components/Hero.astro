@@ -10,9 +10,6 @@ const heroWords = lang === 'en' ? t.statement.split(' ') : [];
 <section class="hero shell" id="top" aria-labelledby="hero-title">
   <div class="hero-visual"><HeroInteractive label={t.graphLabel} client:load /></div>
   <div class="hero-title-stage" data-reveal>
-    <div class="hero-badge mono" aria-label={(t as any).badgeLabel}>
-      <i aria-hidden="true"></i>{(t as any).badge}
-    </div>
     <h1 id="hero-title" aria-label="WEIJUN">{heroLetters.map((letter, index) => <span class="hero-letter" aria-hidden="true" style={`--letter-index:${index}`}>{letter}</span>)}</h1>
   </div>
   <div class="hero-bottom" data-reveal>
@@ -22,49 +19,21 @@ const heroWords = lang === 'en' ? t.statement.split(' ') : [];
         : heroWords.map((word, index) => <><span class="hero-word" style={`--word-index:${index}`}>{word}</span>{index < heroWords.length - 1 ? ' ' : ''}</>)}
     </p>
     <div class="hero-meta mono"><span>{t.role}</span><span>{t.location}</span></div>
-    <a class="explore-link mono" href="#work">{t.explore} <span aria-hidden="true">↓</span></a>
+    <div class="hero-explore-actions">
+      <a class="hero-play-link" href={lang === 'zh' ? '/zh/play/' : '/play/'}>{lang === 'zh' ? '去游乐场逛逛' : 'Take a play break'} <span aria-hidden="true">↗</span></a>
+      <a class="explore-link mono" href="#work">{t.explore} <span aria-hidden="true">↓</span></a>
+    </div>
   </div>
 </section>
 
 <style>
-  .hero-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: .42rem;
-    margin-bottom: 1.4rem;
-    padding: .34rem .72rem .3rem;
-    border-radius: 999px;
-    border: 1px solid rgba(91,92,226,.28);
-    background: rgba(91,92,226,.08);
-    color: var(--accent);
-    font-size: .6rem;
-    letter-spacing: .08em;
-    text-transform: uppercase;
-    opacity: 0;
-    animation: badge-in 600ms var(--ease-out) 200ms both;
-  }
-  .hero-badge i {
-    display: block;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 0 0 rgba(91,92,226,.5);
-    animation: badge-pulse 2.6s ease-in-out 800ms infinite;
-    flex-shrink: 0;
-  }
-  @keyframes badge-in {
-    from { opacity: 0; transform: translateY(8px) scale(.94); }
-    to   { opacity: 1; transform: none; }
-  }
-  @keyframes badge-pulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(91,92,226,.5); }
-    50%       { box-shadow: 0 0 0 5px rgba(91,92,226,0); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .hero-badge { animation: none; opacity: 1; }
-    .hero-badge i { animation: none; }
-  }
+  .hero-explore-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 1.1rem; justify-self: end; }
+  .hero-play-link { color: var(--accent); font-size: .85rem; font-weight: 600; padding-block: .3rem; }
+  .hero-play-link:hover { text-decoration: underline; text-underline-offset: .3rem; }
+  .hero-play-link span { display: inline-block; transition: transform 180ms ease; }
+  .hero-play-link:hover span { transform: translate(2px,-2px); }
+  @media (max-width: 640px) { .hero-explore-actions { align-items: flex-start; justify-self: start; gap: .8rem; } }
+  @media (prefers-reduced-motion: reduce) { .hero-play-link span { transition: none; } }
 </style>
 
 <script>

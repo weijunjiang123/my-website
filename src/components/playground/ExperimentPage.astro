@@ -1,0 +1,26 @@
+---
+import PlaygroundLayout from './PlaygroundLayout.astro';
+import ParticleField from './ParticleField';
+import PixelStudio from './PixelStudio';
+import BeatMachine from './BeatMachine';
+import { playgroundCopy, playPath, experiments, type Experiment } from '../../data/playground';
+import type { Locale } from '../../data/translations';
+interface Props { lang: Locale; experiment: Experiment }
+const { lang, experiment } = Astro.props;
+const t = playgroundCopy[lang];
+const next = experiments[(experiments.indexOf(experiment) + 1) % experiments.length];
+---
+<PlaygroundLayout lang={lang} experiment={experiment}>
+  <div class="experiment-heading">
+    <h1>{t[experiment].title}<span aria-hidden="true">.</span></h1>
+    <p>{t[experiment].hint}</p>
+  </div>
+  <noscript><p class="play-noscript">{lang === 'zh' ? '这个小实验需要启用 JavaScript。' : 'Enable JavaScript to play this experiment.'}</p></noscript>
+  {experiment === 'particles' && <ParticleField lang={lang} client:load />}
+  {experiment === 'pixels' && <PixelStudio lang={lang} client:load />}
+  {experiment === 'beats' && <BeatMachine lang={lang} client:load />}
+  <nav class="experiment-bottom" aria-label={lang === 'zh' ? '更多实验' : 'More experiments'}>
+    <a href={playPath(lang)}>← {t.back}</a>
+    <a href={playPath(lang,next)}>{t.next} · {t[next].title} <span aria-hidden="true">↗</span></a>
+  </nav>
+</PlaygroundLayout>

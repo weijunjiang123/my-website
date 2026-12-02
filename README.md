@@ -1,6 +1,6 @@
 # Weijun — Personal Digital Space
 
-Astro-first single-page personal website for `weijun.one`.
+Astro-first personal website for `weijun.one`, with a bilingual interactive playground.
 
 ## Local development
 
@@ -15,6 +15,37 @@ Production validation:
 npm run build
 npm run preview
 ```
+
+## Playground
+
+The homepage links to `/play/` (English) and `/zh/play/` (Chinese). Each collection
+links to four independent pages: `particles/`, `pixels/`, `beats/`, and `skate/`.
+
+The pixel studio is a simple 16×16 drawing board: choose a color, draw, undo,
+clear, restore the ghost, and export a transparent 512×512 PNG. It has no image
+upload, photo conversion, storage, or backend. Drawings stay in page memory.
+
+The drum machine starts Web Audio only after a user gesture and stops when its
+page is hidden. The particle field supports pointer/touch and keyboard input;
+reduced motion preferences pause its animation by default.
+
+The skatepark uses Three.js with local procedural models. Choose a scene, click
+a prop then the ground to place it, or drag props into position. Select a prop to
+rotate (`R`), delete (`Delete`), or undo (`Z`). The 44 × 36 street park accepts up
+to 48 props. Each stairs group includes a rear entry bank, a six-metre elevated
+run-up, six steps, and (optionally) a sloping handrail over the steps.
+
+Ride with `WASD` or the arrow keys, jump with `Space`, kickflip with `J`,
+and heelflip with `K`. `R` returns the board to the rear bank. Flip inputs
+lift the nose before rolling the deck and keep the board on its flight path.
+Jump roughly along a rail or ledge and land close to it to start a grind.
+The board eases into alignment on contact. Press a direction again or jump
+to leave the grind. Touch screens provide the same actions.
+
+The small `?` explains timing and approach without filling the playfield with
+controls. Indoor walls and columns fade when they obscure the board. Layouts
+remain in page memory; nothing is uploaded or saved. Run movement/contact
+regressions with `npm run test:skate`.
 
 ## Docker Compose
 
