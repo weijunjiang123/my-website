@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+export { prepareSkatePhysics } from "./contacts";
 import {
   createEnvironment,
   createProp,
@@ -12,10 +13,15 @@ import { SkateAudio } from "./audio";
 import { createThumbnails } from "./thumbnails";
 import {
   DIMENSIONS,
+  BOARD_FOOTPRINT,
+  BOARD_PIVOT,
+  SKATEBOARD,
   PARK_SIZE,
+  PARK_CURB_WIDTH,
   MAX_PROPS,
   ACCESS_END,
   toWorld,
+  railPracticeSpawn,
   clampProp,
   newDefaultProps,
   type ParkMode,
@@ -32,8 +38,6 @@ export type Telemetry = {
   grounded: boolean;
   action: string;
   grinding: boolean;
-  labelX: number;
-  labelY: number;
 };
 type Callbacks = {
   onLayout: (props: ParkProp[], canUndo: boolean) => void;
@@ -51,6 +55,66 @@ const input = (): SimulationInput => ({
 });
 const clone = (props: ParkProp[]) => props.map((prop) => ({ ...prop }));
 
+const CAMERA_CLEARANCE_SAMPLES = [0.32, 0.56, 0.8, 1];
+const lighting = {
+  plaza: {
+    fog: 0xc8cac6,
+    sun: 0xffe7cc,
+    position: [-23, 24, 14],
+    fill: 0xc3dcff,
+    direct: 3.15,
+    ambient: 1.2,
+    exposure: 0.89,
+  },
+  warehouse: {
+    fog: 0xb3b8bc,
+    sun: 0xffead0,
+    position: [-17, 19, -10],
+    fill: 0xcbdcf0,
+    direct: 2.2,
+    ambient: 1.45,
+    exposure: 0.88,
+  },
+  rooftop: {
+    fog: 0xccbdb0,
+    sun: 0xffb981,
+    position: [-20, 9, -12],
+    fill: 0xc2d7ff,
+    direct: 2.65,
+    ambient: 1.6,
+    exposure: 0.92,
+  },
+} as const;
+
+function makeContactShadow() {
+  const size = 48;
+  const pixels = new Uint8Array(size * size * 4).fill(255);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const distance = Math.hypot(
+        ((x + 0.5) / size) * 2 - 1,
+        ((y + 0.5) / size) * 2 - 1,
+      );
+      pixels[(y * size + x) * 4 + 3] = Math.round(
+        Math.max(0, 1 - distance) ** 1.65 * 255,
+      );
+    }
+  }
+  const map = new THREE.DataTexture(pixels, size, size);
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  return new THREE.Mesh(
+    new THREE.PlaneGeometry(0.95, 1.65),
+    new THREE.MeshBasicMaterial({
+      map,
+      color: 0x17202a,
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+}
+
 export class SkateEngine {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -59,9 +123,15 @@ export class SkateEngine {
   private environment: THREE.Group;
   private propObjects = new Map<string, THREE.Group>();
   private boardRoot = new THREE.Group();
+  private boardContactShadow = makeContactShadow();
+  private groundNormal = new THREE.Vector3();
+  private planeNormal = new THREE.Vector3(0, 0, 1);
+  private sun = new THREE.DirectionalLight();
+  private skylight = new THREE.HemisphereLight(0xffffff, 0x87796b);
   private flipPivot = new THREE.Group();
   private boardModel: THREE.Group;
   private boardWheels: THREE.Group[];
+  private wheelSpeed = 0;
   private selection = new THREE.Group();
   private ghost: THREE.Group | null = null;
   private grid: THREE.LineSegments;
@@ -103,9 +173,11 @@ export class SkateEngine {
   private buildPosition = new THREE.Vector3(25, 22, 29);
   private buildTarget = new THREE.Vector3(0, 0, 0);
   private followHeading = 0;
+  private followLift = 0;
   private followCenter = new THREE.Vector3();
   private followTarget = new THREE.Vector3();
   private lastGrounded = true;
+  private lastPopCount = 0;
   private lastGrinding: string | null = null;
 
   constructor(
@@ -126,7 +198,6 @@ export class SkateEngine {
     );
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.98;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -136,25 +207,23 @@ export class SkateEngine {
     this.scene.environmentIntensity = 0.45;
     room.dispose();
     pmrem.dispose();
-    this.scene.background = new THREE.Color(0xf7f7f5);
-    this.scene.fog = new THREE.Fog(0xf7f7f5, 48, 100);
-    this.scene.add(new THREE.HemisphereLight(0xe8efff, 0xb8aaa0, 1.55));
-    const sun = new THREE.DirectionalLight(0xffefd9, 2.6);
-    sun.position.set(-11, 20, 9);
+    this.scene.fog = new THREE.Fog(0xc8cac6, 42, 86);
+    const sun = this.sun;
     sun.castShadow = true;
     sun.shadow.mapSize.setScalar(compact ? 1024 : 2048);
     Object.assign(sun.shadow.camera, {
-      left: -32,
-      right: 32,
-      top: 32,
-      bottom: -32,
+      left: -31,
+      right: 31,
+      top: 31,
+      bottom: -31,
       near: 0.5,
-      far: 65,
+      far: 88,
     });
-    sun.shadow.bias = -0.0003;
-    sun.shadow.normalBias = 0.035;
-    sun.shadow.radius = 3;
-    this.scene.add(sun);
+    sun.shadow.bias = -0.00023;
+    sun.shadow.normalBias = 0.03;
+    sun.shadow.radius = 2;
+    this.scene.add(sun, this.skylight);
+    this.applyLighting();
     this.environment = createEnvironment(this.theme);
     this.scene.add(this.environment);
     this.collectOccluders();
@@ -184,19 +253,20 @@ export class SkateEngine {
       new THREE.LineBasicMaterial({
         color: 0xf2eef8,
         transparent: true,
-        opacity: 0.3,
+        opacity: 0.17,
         depthWrite: false,
       }),
     );
+    this.grid.visible = false;
     this.scene.add(this.grid);
     this.scene.add(this.selection);
     this.boardModel = createSkateboard();
     this.boardWheels = (this.boardModel.userData.wheels as THREE.Group[]) ?? [];
-    this.boardModel.position.y = -0.25;
-    this.flipPivot.position.y = 0.25;
+    this.boardModel.position.y = -BOARD_PIVOT;
+    this.flipPivot.position.y = BOARD_PIVOT;
     this.flipPivot.add(this.boardModel);
     this.boardRoot.add(this.flipPivot);
-    this.scene.add(this.boardRoot);
+    this.scene.add(this.boardRoot, this.boardContactShadow);
     this.rebuildProps();
     this.updateSelection();
     this.callbacks.onSelect(this.selected);
@@ -294,6 +364,18 @@ export class SkateEngine {
     this.selection.add(arc);
   }
 
+  private updateProjection() {
+    this.camera.fov = this.mode === "play" && this.camera.aspect < 1 ? 46 : 40;
+    this.camera.updateProjectionMatrix();
+    // The narrow build view pulls the camera back to fit the park horizontally.
+    const portraitFogOffset = this.mode === "build"
+      ? Math.max(0, 1 - this.camera.aspect) * 100
+      : 0;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.near = 42 + portraitFogOffset;
+    fog.far = 86 + portraitFogOffset;
+  }
+
   private resize = () => {
     if (this.destroyed) return;
     const bounds = this.canvas.parentElement!.getBoundingClientRect();
@@ -301,8 +383,7 @@ export class SkateEngine {
       height = Math.max(1, bounds.height);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
-    this.camera.fov = this.mode === "play" && this.camera.aspect < 1 ? 46 : 40;
-    this.camera.updateProjectionMatrix();
+    this.updateProjection();
     if (this.mode === "build") {
       const scale = Math.max(1, 1.4 / this.camera.aspect);
       this.camera.position.set(25 * scale, 22 * scale, 29 * scale);
@@ -342,6 +423,7 @@ export class SkateEngine {
       this.ghost = null;
     }
     this.placement = kind;
+    this.grid.visible = this.mode === "build" && kind !== null;
     this.callbacks.onPlacement(kind);
     if (kind) {
       this.ghost = createProp(kind);
@@ -487,7 +569,7 @@ export class SkateEngine {
       for (const dz of [-0.65, 0, 0.65]) {
         const origin = new THREE.Vector3(
           state.x + dx,
-          state.y + 0.25,
+          state.y + BOARD_PIVOT + 0.04,
           state.z + dz,
         );
         const direction = this.camera.position.clone().sub(origin);
@@ -527,15 +609,21 @@ export class SkateEngine {
     this.environment = createEnvironment(theme);
     this.scene.add(this.environment);
     this.collectOccluders();
-    const background =
-      theme === "warehouse"
-        ? 0xe8e9ed
-        : theme === "rooftop"
-          ? 0xeee7e2
-          : 0xf7f7f5;
-    this.scene.background = new THREE.Color(background);
-    if (this.scene.fog instanceof THREE.Fog)
-      this.scene.fog.color.set(background);
+    this.applyLighting();
+  }
+
+  private applyLighting() {
+    const theme = this.theme;
+    const preset = lighting[theme];
+    this.renderer.toneMappingExposure = preset.exposure;
+    this.sun.color.set(preset.sun);
+    const [x, y, z] = preset.position;
+    this.sun.position.set(x, y, z);
+    this.sun.intensity = preset.direct;
+    this.skylight.color.set(preset.fill);
+    this.skylight.intensity = preset.ambient;
+    (this.scene.fog as THREE.Fog).color.set(preset.fog);
+    this.scene.background = new THREE.Color(preset.fog);
   }
 
   setMode(mode: ParkMode) {
@@ -555,10 +643,9 @@ export class SkateEngine {
       this.audio.rolling(0, false, false);
     }
     this.mode = mode;
-    this.camera.fov = mode === "play" && this.camera.aspect < 1 ? 46 : 40;
-    this.camera.updateProjectionMatrix();
+    this.updateProjection();
     this.controls.enabled = mode === "build";
-    this.grid.visible = mode === "build";
+    this.grid.visible = false;
     this.selection.visible = mode === "build" && !!this.selected;
     this.canvas.style.cursor = mode === "play" ? "default" : "grab";
     this.canvas.focus({ preventScroll: true });
@@ -585,17 +672,38 @@ export class SkateEngine {
     this.syncMovement();
   }
   private resetSimulation() {
+    const selected = this.props.find((prop) => prop.id === this.selected);
+    const ledge = selected?.kind === "ledge" || selected?.kind === "manualpad";
+    const rail = selected?.kind === "rail" || selected?.kind === "flatbar";
+    if (selected && (ledge || rail)) {
+      const margin = PARK_CURB_WIDTH + BOARD_FOOTPRINT.halfLength + 0.1;
+      // Start beside the obstacle, with a shallow approach across its line.
+      for (const direction of [1, -1]) {
+        const point = railPracticeSpawn(selected, direction);
+        if (
+          Math.abs(point.x) > PARK_SIZE.width / 2 - margin ||
+          Math.abs(point.z) > PARK_SIZE.depth / 2 - margin
+        )
+          continue;
+        this.simulation.reset(point);
+        return;
+      }
+    }
     const launch =
-      this.props.find(
-        (prop) =>
-          prop.id === this.selected &&
-          (prop.kind === "stairs" || prop.kind === "stairrail"),
-      ) ?? this.props.find((prop) => prop.kind === "stairrail");
+      selected &&
+      (selected.kind === "ramp" || selected.kind === "bank" ||
+        selected.kind === "stairs" || selected.kind === "stairrail")
+        ? selected
+        : this.props.find((prop) => prop.kind === "stairrail");
     if (!launch) {
       this.simulation.reset();
       return;
     }
-    const point = toWorld(launch, 0, ACCESS_END + 1.5);
+    const uphillFront = launch.kind === "ramp" || launch.kind === "bank";
+    const runUp = uphillFront
+      ? -DIMENSIONS[launch.kind].depth / 2 - 3
+      : ACCESS_END + 1.5;
+    const point = toWorld(launch, 0, runUp);
     this.simulation.reset({
       x: Math.max(
         -PARK_SIZE.width / 2 + 0.3,
@@ -605,7 +713,7 @@ export class SkateEngine {
         -PARK_SIZE.depth / 2 + 0.3,
         Math.min(PARK_SIZE.depth / 2 - 0.3, point.z),
       ),
-      heading: launch.rotation + Math.PI,
+      heading: launch.rotation + (uphillFront ? 0 : Math.PI),
     });
   }
   setControl(key: keyof SimulationInput, pressed: boolean, pointerId = 0) {
@@ -618,9 +726,7 @@ export class SkateEngine {
   }
   jump(trick: "ollie" | "kickflip" | "heelflip" = "ollie") {
     if (this.mode !== "play") return;
-    const wasGrounded = this.simulation.state.grounded;
     this.simulation.jump(trick);
-    if (wasGrounded && !this.simulation.state.grounded) this.audio.pop();
     void this.audio.unlock();
   }
 
@@ -831,6 +937,8 @@ export class SkateEngine {
     const state = this.simulation.state;
     if (this.mode === "play") {
       this.simulation.step(dt, this.keys);
+      if (state.popCount > this.lastPopCount) this.audio.pop();
+      this.lastPopCount = state.popCount;
       if (!this.lastGrounded && state.grounded) {
         this.audio.pop(true);
       }
@@ -840,8 +948,9 @@ export class SkateEngine {
       this.lastGrounded = state.grounded;
       this.lastGrinding = state.grind?.propId ?? null;
       const narrow = this.camera.aspect < 1;
-      const side = narrow ? 1.6 : 4.2;
-      const followDistance = narrow ? 6.6 : 5.5;
+      const pace = Math.min(Math.abs(state.speed) / 7.5, 1);
+      const side = narrow ? 1.62 : 3.3;
+      const followDistance = (narrow ? 5.2 : 4.6) + 0.7 * pace;
       const turn = state.travelHeading - this.followHeading;
       const headingDelta = Math.atan2(Math.sin(turn), Math.cos(turn));
       this.followHeading = firstFrame
@@ -857,30 +966,70 @@ export class SkateEngine {
         z = Math.cos(this.followHeading);
       this.camera.position.set(
         this.followCenter.x - x * followDistance - z * side,
-        this.followCenter.y + 3.9,
+        this.followCenter.y + (narrow ? 2.8 : 2.3) + 0.16 * pace,
         this.followCenter.z - z * followDistance + x * side,
       );
-      const lookAhead = narrow ? 1.05 : 1.7;
+      const lookAhead = 0.8 + (narrow ? 0.9 : 1.45) * pace;
+      const targetHeight = THREE.MathUtils.lerp(
+        state.y,
+        this.followCenter.y,
+        0.65,
+      );
       this.followTarget.set(
         state.x + x * lookAhead,
-        Math.max(state.y, 0.1) + 0.3,
+        Math.max(targetHeight, 0.1) + (narrow ? 0.43 : 0.55),
         state.z + z * lookAhead,
       );
+      const { position } = this.camera;
+      const focusHeight = state.y + 0.5;
+      let clearance = 0;
+      for (const t of CAMERA_CLEARANCE_SAMPLES) {
+        const x = THREE.MathUtils.lerp(state.x, position.x, t);
+        const z = THREE.MathUtils.lerp(state.z, position.z, t);
+        const top = this.simulation.surfaceAt(x, z).height;
+        const sightline = THREE.MathUtils.lerp(focusHeight, position.y, t);
+        clearance = Math.max(clearance, (top + 0.2 - sightline) / t);
+      }
+      this.followLift = firstFrame
+        ? clearance
+        : Math.max(clearance, this.followLift * Math.exp(-7 * dt));
+      position.y += this.followLift;
       this.camera.lookAt(this.followTarget);
     } else this.controls.update();
     this.boardRoot.position.set(state.x, state.y, state.z);
     this.boardRoot.rotation.set(state.pitch, state.heading, state.roll, "YXZ");
     this.flipPivot.rotation.z = state.flipAngle;
+    const ground = this.simulation.surfaceAt(state.x, state.z);
+    const proximity = state.y - ground.height;
+    const shadow = this.boardContactShadow;
+    shadow.visible = proximity >= -0.02;
+    shadow.position.set(state.x, ground.height + 0.006, state.z);
+    shadow.quaternion.setFromUnitVectors(
+      this.planeNormal,
+      this.groundNormal
+        .set(-ground.gradientX, 1, -ground.gradientZ)
+        .normalize(),
+    );
+    shadow.rotateZ(-state.heading);
+    shadow.scale.setScalar(1 + Math.max(0, proximity) * 0.5);
+    shadow.material.opacity = 0.48 * Math.exp(-Math.max(0, proximity) * 1.75);
+    // A 180 can reverse the signed board speed without reversing freely spinning wheels.
+    this.wheelSpeed = firstFrame
+      ? state.speed
+      : THREE.MathUtils.damp(
+          this.wheelSpeed,
+          state.grounded ? state.speed : 0,
+          state.grounded ? 35 : 0.5,
+          dt,
+        );
     for (const wheel of this.boardWheels)
-      wheel.rotation.x += (state.speed * dt) / 0.075;
+      wheel.rotation.x +=
+        (wheel.userData.spinDirection * this.wheelSpeed * dt) /
+        SKATEBOARD.wheelRadius;
     this.revealRider();
     this.renderer.render(this.scene, this.camera);
     if (time - this.telemetryTime > 80) {
       this.telemetryTime = time;
-      const label = new THREE.Vector3(state.x, state.y + 0.86, state.z).project(
-        this.camera,
-      );
-      const bounds = this.canvas.getBoundingClientRect();
       this.canvas.dataset.playerX = state.x.toFixed(2);
       this.canvas.dataset.playerZ = state.z.toFixed(2);
       this.canvas.dataset.playerY = state.y.toFixed(2);
@@ -889,6 +1038,7 @@ export class SkateEngine {
       this.canvas.dataset.speed = state.speed.toFixed(2);
       this.canvas.dataset.action = state.trickName;
       this.canvas.dataset.flip = state.flipAngle.toFixed(2);
+      this.canvas.dataset.pitch = state.pitch.toFixed(2);
       this.canvas.dataset.heading = state.heading.toFixed(2);
       this.canvas.dataset.travelHeading = state.travelHeading.toFixed(2);
       this.callbacks.onTelemetry({
@@ -899,8 +1049,6 @@ export class SkateEngine {
         grounded: state.grounded,
         action: state.trickTime > 0 ? state.trickName : "",
         grinding: !!state.grind,
-        labelX: ((label.x + 1) / 2) * bounds.width,
-        labelY: ((1 - label.y) / 2) * bounds.height,
       });
     }
   };

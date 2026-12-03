@@ -1,9 +1,25 @@
 import {
   BOARD_CONTACT,
   BOARD_FOOTPRINT,
+  BOARD_PIVOT,
+  SKATEBOARD,
   PARK_CURB_WIDTH,
   DIMENSIONS,
+  deckKickHeight,
+  ROUND_RAIL_RADIUS,
+  ROUND_RAIL_POST_RADIUS,
+  RAIL_POST_SPACING,
+  FLAT_BAR_TUBE_HEIGHT,
+  FLAT_BAR_TUBE_DEPTH,
+  FLAT_BAR_POST_HALF,
+  STAIR_RAIL_RADIUS,
+  STAIR_RAIL_POST_RADIUS,
+  STAIR_RAIL_POSTS,
   PARK_SIZE,
+  BANK_TOP_START,
+  BANK_TOP_END,
+  bankHeight,
+  bankGradient,
   STAIR_HEIGHT,
   STAIR_STEPS,
   STAIR_START,
@@ -20,6 +36,7 @@ import {
   toWorld,
 } from "./types";
 import type { ParkProp } from "./types";
+import { makeRailBeam, sweepRailBeam, sweepProp, type RailBeam, type ContactHit } from "./contacts";
 
 export type SimulationInput = {
   forward: boolean;
@@ -28,13 +45,17 @@ export type SimulationInput = {
   right: boolean;
 };
 export type Trick = "ollie" | "kickflip" | "heelflip";
+type SlideLabel = "BOARDSLIDE" | "NOSESLIDE";
+type SkateSide = "FS" | "BS";
 export type GrindState = {
   propId: string;
-  label: string;
+  label: "50–50" | SlideLabel;
+  side: SkateSide | null;
   axis: "x" | "z";
   position: number;
   cross: number;
   targetCross: number;
+  crossVelocity: number;
   min: number;
   max: number;
   direction: 1 | -1;
@@ -42,6 +63,9 @@ export type GrindState = {
   travelHeading: number;
   boardAngle: number;
   contactY: number;
+  contactZ: number;
+  supportPitch: number;
+  exitHeading: number;
   entrySteer: number;
   pitchOffset: number;
   rollOffset: number;
@@ -61,6 +85,7 @@ export type SkateState = {
   flipAngle: number;
   trickName: string;
   trickTime: number;
+  popCount: number;
   grind: GrindState | null;
   distance: number;
 };
@@ -71,42 +96,64 @@ export type Surface = {
   propId: string | null;
 };
 type RailPath = { axis: "x" | "z"; cross: number; min: number; max: number };
+type DeckSlide = { label: SlideLabel; z: number; y: number; pitch: number };
 type RotationTrack = {
   from: number;
   to: number;
   start: number;
   duration: number;
-  velocity: number;
+};
+type TailPop = {
+  started: number;
+  trick: Trick;
+  direction: number;
+  pitch: number;
+  roll: number;
+  offsetX: number;
+  offsetZ: number;
 };
 const GRAVITY = 15,
   OLLIE_SPEED = 6.2,
-  MAX_SPEED = 7.5,
+  MAX_SPEED = 6.6,
+  PUSH_ACCELERATION = 5.8,
   STEP_HEIGHT = 0.13;
 const SUBSTEP = 1 / 120,
   TAU = Math.PI * 2,
   RAIL_CATCH_REACH = 0.19,
+  GRIND_ALIGN_RATE = 24,
   RAIL_ALIGNMENT = Math.cos(Math.PI / 6),
   LEDGE_ALIGNMENT = Math.cos(Math.PI / 7);
+const POP_WINDUP = 0.064;
+const AIR_TURN_SPEED = 7.8;
 const TABLE_TOP_HALF_DEPTH = 0.475,
   TABLE_BENCH_INNER = 0.66,
   TABLE_BENCH_HEIGHT = 0.55;
-const TRUCK_Z = 0.36,
-  WHEEL_X = 0.16,
-  EPSILON = 1e-8;
+const { axleZ: TRUCK_Z, wheelX: WHEEL_X } = SKATEBOARD;
+const EPSILON = 1e-8;
 const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
+const smooth = (value: number) => {
+  const t = clamp(value, 0, 1);
+  return t * t * (3 - 2 * t);
+};
 const approach = (value: number, target: number, rate: number, dt: number) =>
   target + (value - target) * Math.exp(-rate * dt);
 const wrapAngle = (value: number) =>
   Math.atan2(Math.sin(value), Math.cos(value));
 const isStairs = (prop: ParkProp) =>
   prop.kind === "stairs" || prop.kind === "stairrail";
+const isLedge = (prop: ParkProp) =>
+  prop.kind === "ledge" || prop.kind === "manualpad";
+const deckClearance = (z: number) => BOARD_CONTACT.deck + deckKickHeight(z);
+const grindName = ({ label, side }: GrindState) =>
+  side ? `${side} ${label}` : label;
 const FLOOR: Surface = { height: 0, gradientX: 0, gradientZ: 0, propId: null };
 function localHeight(prop: ParkProp, z: number) {
   if (isStairs(prop)) return stairHeight(z);
   const size = DIMENSIONS[prop.kind];
   if (prop.kind === "ramp")
     return clamp(z / size.depth + 0.5, 0, 1) * size.height;
+  if (prop.kind === "bank") return bankHeight(z);
   if (prop.kind === "table")
     return Math.abs(z) <= TABLE_TOP_HALF_DEPTH + EPSILON
       ? size.height
@@ -121,12 +168,17 @@ export function sampleSurface(
   x: number,
   z: number,
 ): Surface | null {
-  if (prop.kind === "rail") return null;
+  if (prop.kind === "rail" || prop.kind === "flatbar") return null;
   const local = toLocal(prop, x, z),
     size = DIMENSIONS[prop.kind];
   if (
     Math.abs(local.x) > size.width / 2 + EPSILON ||
     Math.abs(local.z) > size.depth / 2 + EPSILON
+  )
+    return null;
+  if (
+    prop.kind === "bin" &&
+    Math.hypot(local.x, local.z) > size.width / 2 + EPSILON
   )
     return null;
   if (
@@ -139,7 +191,9 @@ export function sampleSurface(
     ? stairGradient(local.z)
     : prop.kind === "ramp"
       ? size.height / size.depth
-      : 0;
+      : prop.kind === "bank"
+        ? bankGradient(local.z)
+        : 0;
   return {
     height: localHeight(prop, local.z),
     gradientX: gradient * Math.sin(prop.rotation),
@@ -150,7 +204,7 @@ export function sampleSurface(
 
 function pathsFor(prop: ParkProp): RailPath[] {
   const size = DIMENSIONS[prop.kind];
-  if (prop.kind === "rail")
+  if (prop.kind === "rail" || prop.kind === "flatbar")
     return [
       {
         axis: "x",
@@ -159,7 +213,7 @@ function pathsFor(prop: ParkProp): RailPath[] {
         max: size.width / 2 - 0.04,
       },
     ];
-  if (prop.kind === "ledge")
+  if (isLedge(prop))
     return [-1, 1].map((side) => ({
       axis: "x",
       cross: (side * size.depth) / 2,
@@ -191,19 +245,30 @@ function rotatedContact(
 }
 
 type Motion = { x: number; z: number };
-type SweepHit = { time: number; normal: Motion; depth: number; curb?: boolean };
+type Position = Motion & { y: number };
+type SweepHit = ContactHit & { curb?: boolean };
 type WallPart = {
   minZ: number;
   maxZ: number;
   height: number;
   bank?: "front" | "rear";
+  radius?: number;
 };
 
 function wallParts(prop: ParkProp): WallPart[] {
-  const { depth, height } = DIMENSIONS[prop.kind];
+  const { width, depth, height } = DIMENSIONS[prop.kind];
   switch (prop.kind) {
     case "rail":
+    case "flatbar":
       return [];
+    case "bin":
+      return [{ minZ: -depth / 2, maxZ: depth / 2, height, radius: width / 2 }];
+    case "bank":
+      return [
+        { minZ: -depth / 2, maxZ: BANK_TOP_START, height, bank: "front" },
+        { minZ: BANK_TOP_START, maxZ: BANK_TOP_END, height },
+        { minZ: BANK_TOP_END, maxZ: depth / 2, height, bank: "rear" },
+      ];
     case "table":
       return [
         { minZ: -TABLE_TOP_HALF_DEPTH, maxZ: TABLE_TOP_HALF_DEPTH, height },
@@ -246,86 +311,55 @@ function wallParts(prop: ParkProp): WallPart[] {
   }
 }
 
-// Continuous SAT for a board-sized oriented box and one static prop in prop space.
-function sweepBox(
-  start: Motion,
-  move: Motion,
-  halfX: number,
-  minZ: number,
-  maxZ: number,
-  angle: number,
-  halfWidth: number,
-  halfLength: number,
-): SweepHit | null {
-  const c = Math.cos(angle),
-    s = Math.sin(angle);
-  const centerZ = (minZ + maxZ) / 2,
-    halfZ = (maxZ - minZ) / 2;
-  const axes = [
-    { x: 1, z: 0 },
-    { x: 0, z: 1 },
-    { x: c, z: -s },
-    { x: s, z: c },
-  ];
-  let entry = -Infinity,
-    exit = 1,
-    contact = axes[0],
-    push = axes[0],
-    depth = Infinity;
-  for (const axis of axes) {
-    const d = axis.x * start.x + axis.z * (start.z - centerZ);
-    const v = axis.x * move.x + axis.z * move.z;
-    const radius =
-      Math.abs(axis.x) * halfX +
-      Math.abs(axis.z) * halfZ +
-      halfWidth * Math.abs(axis.x * c - axis.z * s) +
-      halfLength * Math.abs(axis.x * s + axis.z * c);
-    const overlap = radius - Math.abs(d);
-    if (overlap < depth) {
-      depth = overlap;
-      const side = Math.sign(d) || -Math.sign(v) || 1;
-      push = { x: axis.x * side, z: axis.z * side };
-    }
-    if (Math.abs(v) < EPSILON) {
-      if (overlap <= 0) return null;
-      continue;
-    }
-    const a = (-radius - d) / v,
-      b = (radius - d) / v;
-    const enter = Math.min(a, b);
-    if (enter > entry) {
-      entry = enter;
-      const side = v > 0 ? -1 : 1;
-      contact = { x: axis.x * side, z: axis.z * side };
-    }
-    exit = Math.min(exit, Math.max(a, b));
-    if (entry > exit || exit < 0) return null;
+function railSolids(prop: ParkProp): RailBeam[] {
+  const block = (
+    axis: RailPath["axis"], at: number, halfLength: number, halfWidth: number,
+    bottom: number, top: number,
+  ) => makeRailBeam(axis, at - halfLength, at + halfLength, top, top, halfWidth, top - bottom);
+  const { width, depth, height } = DIMENSIONS[prop.kind];
+  if (prop.kind === "rail" || prop.kind === "flatbar") {
+    const round = prop.kind === "rail";
+    const supportTop = height - (round ? ROUND_RAIL_RADIUS : FLAT_BAR_TUBE_HEIGHT);
+    const post = round ? ROUND_RAIL_POST_RADIUS : FLAT_BAR_POST_HALF;
+    return [
+      makeRailBeam(
+        "x", -width / 2, width / 2, height, height,
+        round ? ROUND_RAIL_RADIUS : FLAT_BAR_TUBE_DEPTH / 2,
+        round ? undefined : FLAT_BAR_TUBE_HEIGHT,
+      ),
+      ...[-1, 1].flatMap((side) => {
+        const center = side * width * RAIL_POST_SPACING;
+        return [
+          block("x", center, post, post, 0.025, supportTop),
+          block("x", center, round ? 0.135 : 0.105, depth / 2, 0, 0.025),
+        ];
+      }),
+    ];
   }
-  if (depth > 0) return { time: 0, normal: push, depth };
-  return entry >= -EPSILON && entry <= 1
-    ? { time: Math.max(0, entry), normal: contact, depth: 0 }
-    : null;
+  if (prop.kind === "stairrail") {
+    return [
+      ...[[STAIR_RAIL_MIN, STAIR_TOP], [STAIR_TOP, STAIR_RAIL_MAX]].map(([min, max]) =>
+        makeRailBeam("z", min, max, stairRailHeight(min), stairRailHeight(max), STAIR_RAIL_RADIUS),
+      ),
+      ...STAIR_RAIL_POSTS.flatMap((at) => {
+        const height = stairHeight(at);
+        return [
+          block("z", at, STAIR_RAIL_POST_RADIUS, STAIR_RAIL_POST_RADIUS,
+            height, stairRailHeight(at) - STAIR_RAIL_RADIUS),
+          block("z", at, 0.09, 0.09, height, height + 0.024),
+        ];
+      }),
+    ];
+  }
+  return [];
 }
 
 function rotationAt(track: RotationTrack, time: number) {
-  const t = clamp((time - track.start) / track.duration, 0, 1),
-    d = track.duration;
-  if (time < track.start)
-    return { value: track.from, velocity: 0, done: false };
-  const t2 = t * t,
-    t3 = t2 * t;
-  return {
-    value:
-      (2 * t3 - 3 * t2 + 1) * track.from +
-      (t3 - 2 * t2 + t) * d * track.velocity +
-      (-2 * t3 + 3 * t2) * track.to,
-    velocity:
-      ((6 * t2 - 6 * t) * track.from +
-        (3 * t2 - 4 * t + 1) * d * track.velocity +
-        (-6 * t2 + 6 * t) * track.to) /
-      d,
-    done: t >= 1,
-  };
+  const t = clamp((time - track.start) / track.duration, 0, 1);
+  // The flick builds angular speed early and the catch brings it back to rest.
+  const phase = t + 0.22 * t * (1 - t);
+  const fraction = phase ** 3 * (phase * (6 * phase - 15) + 10);
+  return { value: track.from + (track.to - track.from) * fraction, done: t >= 1 };
 }
 
 function initialState(): SkateState {
@@ -343,6 +377,7 @@ function initialState(): SkateState {
     flipAngle: 0,
     trickName: "",
     trickTime: 0,
+    popCount: 0,
     grind: null,
     distance: 0,
   };
@@ -352,17 +387,31 @@ export class SkateSimulation {
   readonly state: SkateState = initialState();
   private props: ParkProp[] = [];
   private walls: { prop: ParkProp; parts: WallPart[]; radius: number }[] = [];
+  private rails: { prop: ParkProp; solids: RailBeam[] }[] = [];
+  private slidePaths: { prop: ParkProp; path: RailPath }[] = [];
+  private ledgeExit: { propId: string; until: number } | null = null;
   private pressedAgainstWall = false;
   private slideHeading: number | null = null;
+  private railSlip: (Motion & { until: number; lean: number }) | null = null;
   private time = 0;
   private grindCooldown = 0;
   private flightActive = false;
   private flightX = 0;
   private flightZ = 0;
+  private takeoffSupport: string | null = null;
   private flip: RotationTrack | null = null;
   private catching = false;
   private flippedThisJump = false;
+  private launchPose:
+    | { time: number; pitch: number; roll: number; x: number; z: number; heading: number }
+    | null = null;
   private lastPopAt = -Infinity;
+  private pendingPop: TailPop | null = null;
+  private airTrick: Trick | null = null;
+  private airTurn = 0;
+  private yawSpeed = 0;
+  private yaw: RotationTrack | null = null;
+  private controlsReversed = false;
 
   constructor(props: ParkProp[]) {
     this.setProps(props);
@@ -385,6 +434,15 @@ export class SkateSimulation {
         ? [{ prop, parts, radius: Math.hypot(width, depth) / 2 }]
         : [];
     });
+    this.slidePaths = this.props.flatMap((prop) =>
+      pathsFor(prop).map((path) => ({ prop, path })),
+    );
+    this.rails = this.props.flatMap((prop) => {
+      const solids = railSolids(prop);
+      return solids.length ? [{ prop, solids }] : [];
+    });
+    if (!this.props.some((prop) => prop.id === this.takeoffSupport))
+      this.takeoffSupport = null;
     if (
       this.state.grind &&
       !this.props.some((prop) => prop.id === this.state.grind?.propId)
@@ -406,11 +464,21 @@ export class SkateSimulation {
     this.grindCooldown = 0;
     this.pressedAgainstWall = false;
     this.slideHeading = null;
+    this.railSlip = null;
     this.flightActive = false;
+    this.takeoffSupport = null;
+    this.ledgeExit = null;
     this.flip = null;
     this.catching = false;
     this.flippedThisJump = false;
     this.lastPopAt = -Infinity;
+    this.launchPose = null;
+    this.pendingPop = null;
+    this.airTrick = null;
+    this.airTurn = 0;
+    this.yawSpeed = 0;
+    this.yaw = null;
+    this.controlsReversed = false;
     if (
       spawn &&
       Number.isFinite(spawn.x) &&
@@ -426,37 +494,150 @@ export class SkateSimulation {
 
   jump(trick: Trick = "ollie") {
     const state = this.state;
-    const popping = state.grounded || !!state.grind;
-    if (
-      this.catching ||
-      (!popping && (trick === "ollie" || this.flippedThisJump))
-    )
+    if (this.catching) return;
+    if (this.pendingPop) {
+      if (this.pendingPop.trick === "ollie") this.pendingPop.trick = trick;
       return;
-    if (state.grind) this.leaveGrind();
-    if (popping) {
+    }
+    if (state.grind) {
+      const takeoffSpeed = OLLIE_SPEED + state.vy;
+      this.leaveGrind();
+      this.takeOff(trick, takeoffSpeed);
+    } else if (state.grounded) {
       this.ensureFlight();
-      state.vy = OLLIE_SPEED;
-      state.grounded = false;
-      this.lastPopAt = this.time;
-      this.flippedThisJump = false;
-    }
-    if (trick !== "ollie") {
-      if (
-        !popping &&
-        (this.remainingFlight() < 0.44 || this.time - this.lastPopAt > 0.26)
-      )
-        return;
-      this.flippedThisJump = true;
-      this.flip = {
-        from: 0,
-        to: (trick === "kickflip" ? 1 : -1) * TAU,
-        start: Math.max(this.time, this.lastPopAt + 0.075),
-        duration: 0.4,
-        velocity: 0,
+      this.pendingPop = {
+        started: this.time,
+        trick,
+        direction: Math.sign(state.speed) || (this.controlsReversed ? -1 : 1),
+        pitch: state.pitch,
+        roll: state.roll,
+        offsetX: 0,
+        offsetZ: 0,
       };
+    } else if (trick !== "ollie" && !this.flippedThisJump) {
+      this.startFlip(trick);
     }
-    state.trickName = trick.toUpperCase();
-    state.trickTime = 1.2;
+  }
+
+  private startFlip(trick: Exclude<Trick, "ollie">) {
+    const start = Math.max(this.time, this.lastPopAt + 0.104);
+    const window = this.remainingFlight() - (start - this.time) - 0.075;
+    if (window < 0.34 || this.time - (this.launchPose?.time ?? -Infinity) > 0.27)
+      return;
+    this.flippedThisJump = true;
+    this.flip = {
+      from: 0,
+      to: (trick === "kickflip" ? -1 : 1) * TAU,
+      start,
+      duration: Math.min(window, trick === "kickflip" ? 0.39 : 0.43),
+    };
+    this.airTrick = trick;
+    this.showAirTrick();
+  }
+
+  private takeOff(trick: Trick, vy: number) {
+    this.beginFlightPose();
+    this.lastPopAt = this.time;
+    this.airTrick = "ollie";
+    this.state.vy = vy;
+    this.state.grounded = false;
+    this.state.popCount++;
+    if (trick !== "ollie") this.startFlip(trick);
+    this.showAirTrick();
+  }
+
+  private showAirTrick() {
+    if (!this.airTrick) return;
+    const side = Math.abs(this.airTurn) > Math.PI * 0.90
+      ? this.airTurn > 0 ? "FS" : "BS"
+      : null;
+    const trick = side && this.airTrick === "ollie"
+      ? "180 OLLIE"
+      : this.airTrick.toUpperCase();
+    const name = side ? side + " " + trick : trick;
+    if (this.state.trickName !== name) {
+      this.state.trickName = name;
+      this.state.trickTime = 1.2;
+    }
+  }
+
+  private controlAirTurn(input: SimulationInput, dt: number) {
+    if (!this.airTrick || !this.launchPose || this.catching || this.yaw ||
+      this.time - this.launchPose.time < 0.04) return;
+    const direction = Number(input.left) - Number(input.right);
+    const room = Math.PI - direction * this.airTurn;
+    const target = direction * Math.min(AIR_TURN_SPEED, Math.sqrt(56 * Math.max(0, room)));
+    this.yawSpeed = approach(this.yawSpeed, target, direction ? 15 : 20, dt);
+    const next = clamp(this.airTurn + this.yawSpeed * dt, -Math.PI, Math.PI);
+    this.state.heading = wrapAngle(this.state.heading + next - this.airTurn);
+    this.airTurn = next;
+    if (Math.abs(next) === Math.PI && Math.sign(this.yawSpeed) === Math.sign(next))
+      this.yawSpeed = 0;
+    this.showAirTrick();
+  }
+
+  private advancePop(dt: number) {
+    const pop = this.pendingPop;
+    if (!pop) return;
+    const state = this.state;
+    const progress = (this.time - pop.started) / POP_WINDUP;
+    const { wheelRadius: radius } = SKATEBOARD;
+    const rearZ = -pop.direction * TRUCK_Z;
+    const tailZ = -pop.direction * BOARD_FOOTPRINT.halfLength;
+    const lever = Math.abs(tailZ - rearZ);
+    const tailAboveAxle = deckClearance(tailZ) - radius;
+    // Find the angle at which the tail underside reaches the wheel's support plane.
+    const strike = Math.atan2(tailAboveAxle, lever) +
+      Math.asin(radius / Math.hypot(tailAboveAxle, lever));
+    const pitch = pop.pitch - pop.direction * strike * smooth(progress);
+    const restingAxle = rotatedContact(state.heading, pop.pitch, pop.roll, radius, rearZ);
+    const axle = rotatedContact(state.heading, pitch, pop.roll, radius, rearZ);
+    const offsetX = restingAxle.x - axle.x;
+    const offsetZ = restingAxle.z - axle.z;
+    const x = state.x;
+    const z = state.z;
+    const previous = { x, y: state.y, z };
+    const support = this.surfaceAt(
+      x + restingAxle.x - pop.offsetX,
+      z + restingAxle.z - pop.offsetZ,
+    );
+    state.y = support.height;
+    this.moveBoard(
+      this.flightX * dt + offsetX - pop.offsetX,
+      this.flightZ * dt + offsetZ - pop.offsetZ,
+      dt,
+      support,
+      support.gradientX || support.gradientZ ? support.propId ?? undefined : undefined,
+    );
+    if (this.pressedAgainstWall) {
+      this.flightActive = false;
+      this.ensureFlight();
+    }
+    pop.offsetX = offsetX;
+    pop.offsetZ = offsetZ;
+    state.distance += Math.hypot(state.x - x, state.z - z);
+    const rear = this.surfaceAt(state.x + axle.x, state.z + axle.z);
+    const normal = Math.hypot(1, rear.gradientX, rear.gradientZ);
+    state.y = Math.max(0, rear.height + radius * normal - axle.y);
+    state.pitch = pitch;
+    if (this.resolveRailHit(previous)) {
+      this.pendingPop = null;
+      state.grounded = false;
+      this.flightActive = false;
+      this.ensureFlight();
+      this.beginFlightPose();
+      return;
+    }
+    if (progress < 1) return;
+
+    this.pendingPop = null;
+    const planeX = rear.gradientX * axle.x;
+    const planeZ = rear.gradientZ * axle.z;
+    const lift = Math.max(0, state.y - (rear.height - planeX - planeZ));
+    // Some lift already came from the rear-wheel pivot. Keep the same jump energy.
+    const popSpeed = Math.sqrt(Math.max(0, OLLIE_SPEED ** 2 - 2 * GRAVITY * lift));
+    if (rear.gradientX || rear.gradientZ) this.takeoffSupport = rear.propId;
+    this.takeOff(pop.trick, popSpeed + this.surfaceVerticalSpeed(rear));
   }
 
   step(dt: number, input: SimulationInput) {
@@ -469,7 +650,7 @@ export class SkateSimulation {
     }
   }
 
-  private surfaceAt(x: number, z: number) {
+  surfaceAt(x: number, z: number) {
     let surface = FLOOR;
     for (const prop of this.props) {
       const candidate = sampleSurface(prop, x, z);
@@ -499,16 +680,42 @@ export class SkateSimulation {
       (Math.cos(this.state.heading - this.state.travelHeading) < 0 ? -1 : 1);
   }
 
+  private surfaceVerticalSpeed(surface: Surface) {
+    const { speed, travelHeading } = this.state;
+    return (
+      Math.abs(speed) *
+      (surface.gradientX * Math.sin(travelHeading) +
+        surface.gradientZ * Math.cos(travelHeading))
+    );
+  }
+
+  private beginFlightPose() {
+    this.launchPose = {
+      time: this.time,
+      pitch: this.state.pitch,
+      roll: this.state.roll,
+      x: this.state.x,
+      z: this.state.z,
+      heading: this.state.heading,
+    };
+    this.flippedThisJump = false;
+    this.lastPopAt = -Infinity;
+    this.airTrick = null;
+    this.airTurn = 0;
+    this.yawSpeed = 0;
+  }
+
   private remainingFlight() {
-    const height = Math.max(
-      0,
-      this.state.y - this.surfaceAt(this.state.x, this.state.z).height,
-    );
-    return Math.max(
-      0,
-      (this.state.vy + Math.sqrt(this.state.vy ** 2 + 2 * GRAVITY * height)) /
-        GRAVITY,
-    );
+    return this.timeToHeight(Math.min(
+      this.state.y,
+      this.surfaceAt(this.state.x, this.state.z).height,
+    )) ?? 0;
+  }
+
+  private timeToHeight(height: number) {
+    const { y, vy } = this.state;
+    const energy = vy ** 2 + 2 * GRAVITY * (y - height);
+    return energy < 0 ? null : Math.max(0, (vy + Math.sqrt(energy)) / GRAVITY);
   }
 
   private animateFlip() {
@@ -516,6 +723,23 @@ export class SkateSimulation {
     const current = rotationAt(this.flip, this.time);
     this.state.flipAngle = current.done ? 0 : current.value;
     if (current.done) this.flip = null;
+  }
+
+  private animateYaw() {
+    if (!this.yaw) return;
+    const current = rotationAt(this.yaw, this.time);
+    this.state.heading = wrapAngle(current.value);
+    if (current.done) this.yaw = null;
+  }
+
+  private finishAirTurn(landing: boolean) {
+    const turned = Math.abs(this.airTurn) > 0.02;
+    if (landing && Math.cos(this.airTurn) < 0)
+      this.controlsReversed = !this.controlsReversed;
+    this.yaw = null;
+    this.airTurn = 0;
+    this.yawSpeed = 0;
+    return turned;
   }
 
   private settleLanding() {
@@ -533,25 +757,34 @@ export class SkateSimulation {
           to: level,
           start: this.time,
           duration: Math.max(0.16, Math.abs(level - current.value) / 14),
-          velocity: 0,
         };
       }
-      const angle = state.flipAngle;
-      // Approximate the board envelope as it rocks back onto its wheels.
-      state.y +=
-        Math.max(
-          0,
-          0.25 * Math.abs(Math.cos(angle)) +
-            0.235 * Math.abs(Math.sin(angle)) -
-            0.25,
-        ) + 0.012;
+      const cosine = Math.cos(state.flipAngle);
+      const sideways = Math.abs(Math.sin(state.flipAngle));
+      const wheels =
+        (BOARD_PIVOT - SKATEBOARD.wheelRadius) * cosine +
+        SKATEBOARD.wheelRadius * Math.abs(cosine) +
+        (WHEEL_X + SKATEBOARD.wheelHalfWidth) * sideways;
+      const deck =
+        BOARD_FOOTPRINT.halfWidth * sideways +
+        (SKATEBOARD.thickness / 2) * Math.abs(cosine) +
+        0.1 * Math.max(0, -cosine);
+      state.y += Math.max(0, Math.max(wheels, deck) - BOARD_PIVOT) + 0.012;
       state.grounded = false;
       state.vy = 0;
       this.catching = true;
       return;
     }
+    if (this.finishAirTurn(true) && Math.abs(state.speed) > 0.1) {
+      const alignment = Math.abs(Math.cos(state.heading - state.travelHeading));
+      state.speed *= 0.38 + 0.62 * alignment;
+      this.slideHeading = state.travelHeading;
+    }
     this.catching = false;
     this.flightActive = false;
+    this.launchPose = null;
+    this.airTrick = null;
+    this.railSlip = null;
   }
 
   private substep(dt: number, input: SimulationInput) {
@@ -561,8 +794,13 @@ export class SkateSimulation {
     state.trickTime = Math.max(0, state.trickTime - dt);
     if (!state.trickTime) state.trickName = "";
     this.animateFlip();
+    this.animateYaw();
     if (state.grind) {
       this.advanceGrind(dt, input);
+      return;
+    }
+    if (this.pendingPop) {
+      this.advancePop(dt);
       return;
     }
     const previousX = state.x,
@@ -583,10 +821,12 @@ export class SkateSimulation {
           : 1 + Math.min(Math.abs(state.speed) / 4, 1) * 1.15) *
         dt;
       state.heading = wrapAngle(state.heading + steering);
+      const driveDirection = this.controlsReversed ? -1 : 1;
+      const driveSpeed = state.speed * driveDirection;
       if (input.forward && !input.backward)
-        state.speed += (state.speed < 0 ? 14 : 8.5) * dt;
+        state.speed += driveDirection * (driveSpeed < 0 ? 12 : PUSH_ACCELERATION) * dt;
       else if (input.backward && !input.forward)
-        state.speed -= (state.speed > 0.15 ? 13 : 5.5) * dt;
+        state.speed -= driveDirection * (driveSpeed > 0.15 ? 13 : 5.5) * dt;
       else state.speed = approach(state.speed, 0, 0.75, dt);
       state.speed -=
         (oldSurface.gradientX * Math.sin(state.heading) +
@@ -612,6 +852,14 @@ export class SkateSimulation {
       dx = Math.sin(state.travelHeading) * Math.abs(state.speed) * dt;
       dz = Math.cos(state.travelHeading) * Math.abs(state.speed) * dt;
     } else {
+      this.controlAirTurn(input, dt);
+      if (this.railSlip && this.time < this.railSlip.until) {
+        const { x, z } = this.railSlip;
+        const across = this.flightX * x + this.flightZ * z;
+        const drift = Math.max(0, 0.85 - across) * Math.min(1, 5 * dt);
+        this.flightX += x * drift;
+        this.flightZ += z * drift;
+      }
       const drag = Math.exp(-0.06 * dt);
       this.flightX *= drag;
       this.flightZ *= drag;
@@ -619,21 +867,31 @@ export class SkateSimulation {
       dx = this.flightX * dt;
       dz = this.flightZ * dt;
     }
+    const exitVy = state.grounded ? this.surfaceVerticalSpeed(oldSurface) : 0;
     this.moveBoard(dx, dz, dt, oldSurface);
-    const surface = this.surfaceAt(state.x, state.z);
+    let surface = this.surfaceAt(state.x, state.z);
+    const previous = { x: previousX, y: previousY, z: previousZ };
     if (state.grounded && surface.height >= state.y - STEP_HEIGHT) {
       state.y = surface.height;
       state.vy = 0;
+      if (this.resolveRailHit(previous)) surface = this.surfaceAt(state.x, state.z);
     } else {
       if (state.grounded) {
         state.grounded = false;
+        state.vy = exitVy;
+        this.takeoffSupport = exitVy > 0 ? oldSurface.propId : null;
+        this.beginFlightPose();
         this.ensureFlight();
       }
       state.vy -= GRAVITY * dt;
+      if (state.vy <= 0) this.takeoffSupport = null;
       state.y += state.vy * dt;
       this.prepareContact(dt);
+      const attached = this.tryGrind(input, previousY);
+      if (!attached && this.resolveRailHit(previous))
+        surface = this.surfaceAt(state.x, state.z);
       if (
-        !this.tryGrind(input) &&
+        !attached &&
         state.vy <= 0 &&
         state.y <= surface.height &&
         previousY >= surface.height - STEP_HEIGHT
@@ -663,6 +921,81 @@ export class SkateSimulation {
     state.distance += Math.hypot(state.x - previousX, state.z - previousZ);
   }
 
+  private resolveRailHit(previous: Position, ignore?: string) {
+    const state = this.state;
+    let first: {
+      time: number; normal: Position; depth: number; point: Position;
+      prop: ParkProp; across: "x" | "z"; beam: boolean;
+    } | null = null;
+    const current = { x: state.x, y: state.y, z: state.z };
+    for (const { prop, solids } of this.rails) {
+      if (prop.id === ignore) continue;
+      const start = { ...toLocal(prop, previous.x, previous.z), y: previous.y };
+      const end = { ...toLocal(prop, current.x, current.z), y: current.y };
+      const pose = {
+        heading: state.heading - prop.rotation,
+        pitch: state.pitch,
+        roll: state.roll,
+        flipAngle: state.flipAngle,
+      };
+      for (let index = 0; index < solids.length; index++) {
+        const solid = solids[index];
+        const hit = sweepRailBeam(solid, start, end, pose);
+        if (!hit || (first && hit.time >= first.time)) continue;
+        const n = toWorld(prop, hit.normal.x, hit.normal.z);
+        first = {
+          ...hit,
+          prop,
+          across: solid.axis === "x" ? "z" : "x",
+          beam: index < (prop.kind === "stairrail" ? 2 : 1),
+          normal: { x: n.x - prop.x, z: n.z - prop.z, y: hit.normal.y },
+        };
+      }
+    }
+    if (!first) return false;
+    const { time, normal, depth } = first;
+    const dx = current.x - previous.x;
+    const dy = current.y - previous.y;
+    const dz = current.z - previous.z;
+    const closing = Math.min(0, dx * normal.x + dy * normal.y + dz * normal.z);
+    const correction = depth + 0.0006 - closing * (1 - time);
+    state.x += normal.x * correction;
+    state.y += normal.y * correction;
+    state.z += normal.z * correction;
+
+    const vx = state.grounded
+      ? Math.sin(state.travelHeading) * Math.abs(state.speed)
+      : this.flightX;
+    const vz = state.grounded
+      ? Math.cos(state.travelHeading) * Math.abs(state.speed)
+      : this.flightZ;
+    const inward = Math.min(0, vx * normal.x + state.vy * normal.y + vz * normal.z);
+    const nextX = vx - inward * normal.x;
+    const nextZ = vz - inward * normal.z;
+    if (state.grounded) {
+      state.speed = Math.sign(state.speed) * Math.hypot(nextX, nextZ);
+      if (Math.abs(state.speed) > 0.006)
+        this.slideHeading = state.travelHeading = Math.atan2(nextX, nextZ);
+    } else {
+      if (!state.grind && first.beam && state.vy < -0.7 && normal.y > 0.52) {
+        const { prop, across } = first;
+        const side = toLocal(prop, state.x, state.z)[across] - first.point[across];
+        const lateral = toLocal(prop, prop.x + vx, prop.z + vz)[across];
+        const sign = Math.sign(Math.abs(lateral) > 0.25 ? lateral : side) || 1;
+        const point = toWorld(prop, across === "x" ? sign : 0, across === "z" ? sign : 0);
+        // With no stable grind, the board tips and rolls off its contact.
+        this.railSlip = {
+          x: point.x - prop.x, z: point.z - prop.z, until: this.time + 0.62, lean: 0.84,
+        };
+      }
+      this.flightX = nextX;
+      this.flightZ = nextZ;
+      state.vy -= inward * normal.y;
+      this.syncFlightSpeed();
+    }
+    return true;
+  }
+
   private moveBoard(
     dx: number,
     dz: number,
@@ -676,7 +1009,8 @@ export class SkateSimulation {
     const velocity = { x: dx / dt, z: dz / dt };
     const clearance = 0.002;
     const halfWidth =
-      BOARD_FOOTPRINT.halfWidth + Math.abs(Math.sin(state.flipAngle)) * 0.075;
+      BOARD_FOOTPRINT.halfWidth * Math.abs(Math.cos(state.flipAngle)) +
+      BOARD_PIVOT * Math.abs(Math.sin(state.flipAngle));
     const halfLength = BOARD_FOOTPRINT.halfLength;
     const c = Math.cos(state.heading),
       s = Math.sin(state.heading);
@@ -720,18 +1054,32 @@ export class SkateSimulation {
       for (const { prop, parts, radius } of this.walls) {
         if (
           prop.id === grindPropId ||
+          (!state.grounded && prop.id === this.ledgeExit?.propId &&
+            this.time <= this.ledgeExit.until) ||
           Math.abs(position.x - prop.x) > radius + reach ||
           Math.abs(position.z - prop.z) > radius + reach
         )
           continue;
         const size = DIMENSIONS[prop.kind];
         const local = toLocal(prop, position.x, position.z);
+        if (prop.id === this.takeoffSupport && state.vy > 0) {
+          const next = sampleSurface(
+            prop,
+            position.x + remaining.x,
+            position.z + remaining.z,
+          );
+          if (!next || state.y + state.vy * dt >= next.height - clearance)
+            continue;
+        }
         const end = toLocal(
           prop,
           position.x + remaining.x,
           position.z + remaining.z,
         );
         const move = { x: end.x - local.x, z: end.z - local.z };
+        if (!state.grounded && !this.flip && state.vy <= 0 && isLedge(prop) &&
+          this.canSlideOverEdge(prop, position.x + remaining.x, position.z + remaining.z))
+          continue;
         const boardAngle = state.heading - prop.rotation;
         const across =
           Math.abs(local.x) +
@@ -745,9 +1093,16 @@ export class SkateSimulation {
           support.propId === prop.id &&
           local.z >= STAIR_RUNUP_END &&
           move.z < 0;
+        const ridingBank =
+          state.grounded &&
+          across &&
+          prop.kind === "bank" &&
+          support.propId === prop.id;
         for (const part of parts) {
           let { minZ, maxZ } = part;
           if (climbingRearBank && maxZ === STAIR_RUNUP_END) continue;
+          if (ridingBank && minZ === BANK_TOP_START && maxZ === BANK_TOP_END)
+            continue;
           // Wheels can follow a continuous incline from its low end.
           if (part.bank) {
             const front = part.bank === "front";
@@ -765,15 +1120,19 @@ export class SkateSimulation {
           }
           if (state.y >= part.height - clearance || maxZ - minZ < clearance)
             continue;
-          const candidate = sweepBox(
+          const candidate = sweepProp(
             local,
             move,
-            size.width / 2,
-            minZ,
-            maxZ,
             boardAngle,
             halfWidth,
             halfLength,
+            {
+              x: 0,
+              minZ,
+              maxZ,
+              halfWidth: part.radius ?? size.width / 2,
+              radius: part.radius,
+            },
           );
           if (!candidate || (hit && candidate.time >= hit.time)) continue;
           // The table's thin seat/top gaps provide no centre support.
@@ -796,7 +1155,7 @@ export class SkateSimulation {
         break;
       }
       this.pressedAgainstWall = true;
-      const separation = hit.depth + (hit.curb ? 0 : clearance);
+      const separation = hit.depth + (hit.curb ? 0 : 0.00015);
       position.x += remaining.x * hit.time + hit.normal.x * separation;
       position.z += remaining.z * hit.time + hit.normal.z * separation;
       remaining.x *= 1 - hit.time;
@@ -831,18 +1190,94 @@ export class SkateSimulation {
       ? stairRailHeight(position)
       : DIMENSIONS[prop.kind].height;
   }
+
+  private railSupportHeight(prop: ParkProp, x: number, z: number, nominal: number) {
+    const rail = this.rails.find((candidate) => candidate.prop.id === prop.id);
+    if (!rail) return nominal;
+    const state = this.state;
+    const local = toLocal(prop, x, z);
+    const start = { ...local, y: nominal + 0.18 };
+    const end = { ...local, y: nominal - 0.002 };
+    const pose = {
+      heading: state.heading - prop.rotation,
+      pitch: state.pitch,
+      roll: state.roll,
+      flipAngle: 0,
+    };
+    let height = nominal;
+    const beamCount = prop.kind === "stairrail" ? 2 : 1;
+    for (let i = 0; i < beamCount; i++) {
+      const hit = sweepRailBeam(rail.solids[i], start, end, pose);
+      if (hit && hit.normal.y > 0.12)
+        height = Math.max(height, start.y - 0.182 * hit.time - 0.002);
+    }
+    return height;
+  }
+
+  private deckSlide(
+    prop: ParkProp,
+    path: RailPath,
+    x: number,
+    z: number,
+    heading: number,
+  ): DeckSlide | null {
+    const local = toLocal(prop, x, z);
+    const angle = heading - prop.rotation;
+    const cross = path.axis === "x" ? local.z : local.x;
+    const noseAcross = path.axis === "x" ? Math.cos(angle) : Math.sin(angle);
+    if (Math.abs(noseAcross) < 0.84) return null;
+    const contact = (path.cross - cross) / noseAcross;
+    const ledge = isLedge(prop);
+    // For a solid face, the nose must cross from the outside. An
+    // approach that swings the rear truck over first is a lipslide.
+    if (ledge && (contact < 0 || noseAcross * path.cross >= 0)) return null;
+    if (contact >= 0.405 && contact <= 0.565)
+      return { label: "NOSESLIDE", z: contact, y: deckClearance(contact), pitch: 0.16 };
+    if (Math.abs(contact) > (ledge ? 0.12 : 0.22)) return null;
+    const pitch = ledge
+      ? -Math.atan2(BOARD_CONTACT.deck + 0.018, TRUCK_Z - contact)
+      : 0;
+    return { label: "BOARDSLIDE", z: contact, y: deckClearance(contact), pitch };
+  }
+
+  private canSlideOverEdge(prop: ParkProp, x: number, z: number) {
+    const state = this.state;
+    const { height } = DIMENSIONS[prop.kind];
+    if (state.y < height - 0.2) return false;
+    const local = toLocal(prop, x, z);
+    if (Math.abs(local.x) > DIMENSIONS[prop.kind].width / 2 + 0.03) return false;
+    for (const { prop: owner, path } of this.slidePaths) {
+      if (owner.id !== prop.id) continue;
+      const slide = this.deckSlide(prop, path, x, z, state.heading);
+      if (!slide) continue;
+      const point = rotatedContact(state.heading, state.pitch, state.roll, slide.y, slide.z);
+      if (state.y + point.y < height - 0.045) continue;
+      if (slide.label === "NOSESLIDE") return true;
+      const frontWheel = rotatedContact(state.heading, state.pitch, state.roll, 0, TRUCK_Z);
+      if (state.y + frontWheel.y >= height - 0.028) return true;
+    }
+    return false;
+  }
+
   private planePose(
     prop: ParkProp,
     axis: "x" | "z",
     position: number,
     heading: number,
+    slidePitch = 0,
   ) {
-    const positive = prop.rotation + (axis === "x" ? Math.PI / 2 : 0),
-      slope = this.pathSlope(prop, position);
-    const pitch = -Math.atan(slope * Math.cos(heading - positive));
+    const positive = prop.rotation + (axis === "x" ? Math.PI / 2 : 0);
+    // The two trucks straddle the bend between the handrail's plateau
+    // and descent, so board pitch changes over one wheelbase.
+    const grade =
+      prop.kind === "stairrail"
+        ? (STAIR_HEIGHT / STAIR_RUN) *
+          clamp((STAIR_TOP + TRUCK_Z - position) / (2 * TRUCK_Z), 0, 1)
+        : 0;
+    const pitch = -Math.atan(grade * Math.cos(heading - positive)) + slidePitch;
     return {
       pitch,
-      roll: Math.atan(slope * Math.sin(positive - heading) * Math.cos(pitch)),
+      roll: Math.atan(grade * Math.sin(positive - heading) * Math.cos(pitch)),
     };
   }
 
@@ -854,6 +1289,17 @@ export class SkateSimulation {
     if (state.vy < 0 && !this.flip) {
       const nextX = state.x + this.flightX * 0.09;
       const nextZ = state.z + this.flightZ * 0.09;
+      const landing = this.surfaceAt(nextX, nextZ);
+      if (state.y - landing.height < 0.55) {
+        const forwardSlope =
+          landing.gradientX * Math.sin(state.heading) +
+          landing.gradientZ * Math.cos(state.heading);
+        const rightSlope =
+          landing.gradientX * Math.cos(state.heading) -
+          landing.gradientZ * Math.sin(state.heading);
+        targetPitch = -Math.atan(forwardSlope);
+        targetRoll = Math.atan(rightSlope * Math.cos(targetPitch));
+      }
       for (const prop of this.props) {
         if (prop.kind !== "stairrail") continue;
         const local = toLocal(prop, nextX, nextZ);
@@ -878,15 +1324,47 @@ export class SkateSimulation {
         ));
         break;
       }
+      for (const { prop, path } of this.slidePaths) {
+        const point = toLocal(prop, nextX, nextZ);
+        const along = path.axis === "x" ? point.x : point.z;
+        if (along < path.min || along > path.max) continue;
+        if (Math.abs(state.y + BOARD_CONTACT.deck - this.railHeight(prop, along)) > 0.33)
+          continue;
+        const slide = this.deckSlide(prop, path, nextX, nextZ, state.heading);
+        if (!slide) continue;
+        ({ pitch: targetPitch, roll: targetRoll } = this.planePose(
+          prop, path.axis, along, state.heading, slide.pitch,
+        ));
+        break;
+      }
     }
-    const popAge = this.time - this.lastPopAt;
-    if (popAge >= 0 && popAge < 0.18)
-      targetPitch -= 0.37 * Math.sin((Math.PI * popAge) / 0.18);
-    state.pitch = approach(state.pitch, targetPitch, 15, dt);
-    state.roll = approach(state.roll, targetRoll, 15, dt);
+    if (this.launchPose) {
+      const release = smooth((this.time - this.launchPose.time) / 0.27);
+      targetPitch += (this.launchPose.pitch - targetPitch) * (1 - release);
+      targetRoll += (this.launchPose.roll - targetRoll) * (1 - release);
+    }
+    if (this.railSlip && this.railSlip.until > this.time && !this.flip) {
+      const { x, z, lean } = this.railSlip;
+      targetPitch += lean * (x * Math.sin(state.heading) + z * Math.cos(state.heading));
+      targetRoll -= lean * 0.65 * (x * Math.cos(state.heading) - z * Math.sin(state.heading));
+    }
+    state.pitch = approach(state.pitch, targetPitch, 23, dt);
+    state.roll = approach(state.roll, targetRoll, 23, dt);
   }
 
-  private tryGrind(input: SimulationInput) {
+  private obstacleSide(prop: ParkProp, path: RailPath): SkateSide | null {
+    const launch = this.launchPose;
+    if (!launch) return null;
+    const local = toLocal(prop, launch.x, launch.z);
+    const cross = (path.axis === "x" ? local.z : local.x) - path.cross;
+    // A regular stance faces the board's toe edge (local -X).
+    const toe = launch.heading - Math.PI / 2 - prop.rotation;
+    const toeAcross = path.axis === "x" ? Math.cos(toe) : Math.sin(toe);
+    if (Math.abs(cross) < 0.055 || Math.abs(toeAcross) < 0.5) return null;
+    return -cross * toeAcross > 0 ? "FS" : "BS";
+  }
+
+  private tryGrind(input: SimulationInput, previousY: number) {
     const state = this.state;
     if (
       state.grounded ||
@@ -894,124 +1372,154 @@ export class SkateSimulation {
       this.grindCooldown > 0 ||
       Math.abs(state.flipAngle) > 0.12 ||
       this.flip ||
+      this.yaw ||
       this.catching
     )
       return false;
     const heading = state.heading;
     const speed = Math.hypot(this.flightX, this.flightZ);
-    for (const prop of this.props)
-      for (const path of pathsFor(prop)) {
-        const positiveHeading =
-          prop.rotation + (path.axis === "x" ? Math.PI / 2 : 0);
-        const alongVelocity =
-          this.flightX * Math.sin(positiveHeading) +
-          this.flightZ * Math.cos(positiveHeading);
-        const ledge = prop.kind === "ledge";
-        const alignment = ledge ? LEDGE_ALIGNMENT : RAIL_ALIGNMENT;
-        if (
-          Math.abs(alongVelocity) < 0.55 ||
-          Math.abs(alongVelocity) < speed * alignment ||
-          Math.abs(Math.cos(heading - positiveHeading)) < alignment
-        )
-          continue;
-        // The inside wheels ride the solid cap. A round rail can catch one axle first.
-        const contactY = ledge ? 0 : BOARD_CONTACT.truck;
-        const offset = rotatedContact(
+    for (const { prop, path } of this.slidePaths) {
+      const positiveHeading =
+        prop.rotation + (path.axis === "x" ? Math.PI / 2 : 0);
+      const alongVelocity =
+        this.flightX * Math.sin(positiveHeading) +
+        this.flightZ * Math.cos(positiveHeading);
+      const ledge = isLedge(prop);
+      const slide = this.deckSlide(prop, path, state.x, state.z, heading);
+      const alignment = ledge ? LEDGE_ALIGNMENT : RAIL_ALIGNMENT;
+      if (
+        Math.abs(alongVelocity) < 0.45 ||
+        Math.abs(alongVelocity) < speed * alignment ||
+        (!slide && Math.abs(Math.cos(heading - positiveHeading)) < alignment)
+      )
+        continue;
+      // The inside wheels ride the solid cap. A round rail can catch one axle first.
+      const contactZ = slide?.z ?? 0;
+      const contactY = slide?.y ?? (ledge ? 0 : BOARD_CONTACT.truck);
+      const offset = rotatedContact(
+        heading,
+        state.pitch,
+        state.roll,
+        contactY,
+        contactZ,
+      );
+      const local = toLocal(prop, state.x + offset.x, state.z + offset.z);
+      const along = path.axis === "x" ? local.x : local.z;
+      const cross = path.axis === "x" ? local.z : local.x;
+      if (along < path.min || along > path.max) continue;
+      const side = Math.sign(path.cross);
+      const crossError = cross - path.cross;
+      if (!slide && (
+        ledge
+          ? crossError * side < 0
+          : Math.abs(crossError) > RAIL_CATCH_REACH
+      ))
+        continue;
+      const wheel = ledge
+        ? side * Math.sign(Math.sin(heading - prop.rotation)) * WHEEL_X
+        : 0;
+      const axleTouches = (z: number) => {
+        const truck = rotatedContact(
           heading,
           state.pitch,
           state.roll,
           contactY,
-          0,
+          z,
+          wheel,
         );
-        const local = toLocal(prop, state.x + offset.x, state.z + offset.z);
-        const along = path.axis === "x" ? local.x : local.z;
-        const cross = path.axis === "x" ? local.z : local.x;
-        if (along < path.min || along > path.max) continue;
-        const side = Math.sign(path.cross);
-        const crossError = cross - path.cross;
-        if (
-          ledge
-            ? crossError * side < 0
-            : Math.abs(crossError) > RAIL_CATCH_REACH
-        )
-          continue;
-        const wheel = ledge
-          ? side * Math.sign(Math.sin(heading - prop.rotation)) * WHEEL_X
-          : 0;
-        const axleTouches = (z: number) => {
-          const truck = rotatedContact(
-            heading,
-            state.pitch,
-            state.roll,
-            contactY,
-            z,
-            wheel,
-          );
-          const point = toLocal(prop, state.x + truck.x, state.z + truck.z);
-          const transverse = path.axis === "x" ? point.z : point.x;
-          const length = path.axis === "x" ? point.x : point.z;
-          const gap = transverse - path.cross;
-          return (
-            length >= path.min - 0.36 &&
-            length <= path.max + 0.36 &&
-            (ledge ? gap * side <= 0.035 : Math.abs(gap) <= RAIL_CATCH_REACH)
-          );
-        };
+        const point = toLocal(prop, state.x + truck.x, state.z + truck.z);
+        const transverse = path.axis === "x" ? point.z : point.x;
+        const length = path.axis === "x" ? point.x : point.z;
+        const gap = transverse - path.cross;
+        return (
+          length >= path.min - TRUCK_Z &&
+          length <= path.max + TRUCK_Z &&
+          (ledge ? gap * side <= 0.035 : Math.abs(gap) <= RAIL_CATCH_REACH)
+        );
+      };
+      if (!slide) {
         const frontTouches = axleTouches(TRUCK_Z);
         const rearTouches = axleTouches(-TRUCK_Z);
-        if (
-          ledge
-            ? !(frontTouches && rearTouches)
-            : !(frontTouches || rearTouches)
-        )
+        if (ledge ? !(frontTouches && rearTouches) : !(frontTouches || rearTouches))
           continue;
-        const slope = this.pathSlope(prop, along);
-        if (state.vy > slope * alongVelocity) continue;
-        const error = state.y + offset.y - this.railHeight(prop, along);
-        if (error < -0.065 || error > 0.035) continue;
-        const base = this.planePose(prop, path.axis, along, heading);
-        const pitchTolerance = prop.kind === "stairrail" ? 0.34 : 0.16;
-        if (
-          Math.abs(state.pitch - base.pitch) > pitchTolerance ||
-          Math.abs(state.roll - base.roll) > 0.18
-        )
-          continue;
-        const direction: 1 | -1 = alongVelocity > 0 ? 1 : -1;
-        const travelHeading = wrapAngle(
-          positiveHeading + (direction < 0 ? Math.PI : 0),
-        );
-        const grind: GrindState = {
-          propId: prop.id,
-          label: "50–50",
-          axis: path.axis,
-          position: along,
-          cross,
-          targetCross: ledge
-            ? path.cross + side * (WHEEL_X - 0.03)
-            : path.cross,
-          min: path.min,
-          max: path.max,
-          direction,
-          speed: Math.abs(alongVelocity),
-          travelHeading,
-          boardAngle: wrapAngle(heading - travelHeading),
-          contactY,
-          entrySteer: Number(input.left) - Number(input.right),
-          pitchOffset: state.pitch - base.pitch,
-          rollOffset: state.roll - base.roll,
-          slope,
-        };
-        // Resolve height on contact. The short alignment runs over subsequent
-        // frames and preserves the component of speed along the rail.
-        state.y -= error;
-        state.grind = grind;
-        state.speed = grind.speed;
-        state.travelHeading = travelHeading;
-        state.vy = grind.slope * direction * grind.speed;
-        state.trickName = grind.label;
-        state.trickTime = 0.35;
-        return true;
-      }
+      } else if (ledge && !this.canSlideOverEdge(prop, state.x, state.z)) continue;
+      const slope = this.pathSlope(prop, along);
+      if (state.vy > slope * alongVelocity) continue;
+      const nominal = this.railHeight(prop, along) - offset.y;
+      if (state.y > nominal + 0.18 || previousY < nominal - 0.04) continue;
+      // A wheel can touch first on a slightly off-centre entry. Use the
+      // board's swept shape to set the supporting height before it centres.
+      const support = this.railSupportHeight(prop, state.x, state.z, nominal);
+      const error = state.y - support;
+      if (error > 0.012 || previousY < support - 0.04) continue;
+      const base = this.planePose(prop, path.axis, along, heading, slide?.pitch);
+      const pitchTolerance = prop.kind === "stairrail" ? 0.34 : 0.16;
+      if (
+        Math.abs(state.pitch - base.pitch) > pitchTolerance ||
+        Math.abs(state.roll - base.roll) > 0.18
+      )
+        continue;
+      const direction: 1 | -1 = alongVelocity > 0 ? 1 : -1;
+      const travelHeading = wrapAngle(
+        positiveHeading + (direction < 0 ? Math.PI : 0),
+      );
+      const targetCross = ledge && !slide
+        ? path.cross + side * (WHEEL_X - 0.03)
+        : path.cross;
+      const localVelocity = toLocal(
+        prop,
+        prop.x + this.flightX,
+        prop.z + this.flightZ,
+      );
+      const crossVelocity =
+        path.axis === "x" ? localVelocity.z : localVelocity.x;
+      if (slide && Math.abs(crossError) > 0.07) continue;
+      const exitHeading = travelHeading +
+        (Math.cos((this.launchPose?.heading ?? travelHeading) - travelHeading) < 0 ? Math.PI : 0);
+      const grind: GrindState = {
+        propId: prop.id,
+        label: slide?.label ?? "50–50",
+        side: this.obstacleSide(prop, path),
+        axis: path.axis,
+        position: along,
+        cross,
+        targetCross,
+        crossVelocity:
+          (targetCross - cross) * crossVelocity > 0
+            ? Math.sign(crossVelocity) *
+              Math.min(
+                Math.abs(crossVelocity) * 0.6,
+                Math.abs(targetCross - cross) * GRIND_ALIGN_RATE,
+              )
+            : 0,
+        min: path.min,
+        max: path.max,
+        direction,
+        speed: Math.abs(alongVelocity),
+        travelHeading,
+        boardAngle: wrapAngle(heading - travelHeading),
+        contactY,
+        contactZ,
+        supportPitch: slide?.pitch ?? 0,
+        exitHeading: wrapAngle(exitHeading),
+        entrySteer: Number(input.left) - Number(input.right),
+        pitchOffset: state.pitch - base.pitch,
+        rollOffset: state.roll - base.roll,
+        slope,
+      };
+      // Resolve height on contact. The short alignment runs over subsequent
+      // frames and preserves the component of speed along the rail.
+      state.y -= error;
+      this.finishAirTurn(false);
+      this.railSlip = null;
+      state.grind = grind;
+      state.speed = grind.speed;
+      state.travelHeading = travelHeading;
+      state.vy = grind.slope * direction * grind.speed;
+      state.trickName = grindName(grind);
+      state.trickTime = 0.35;
+      return true;
+    }
     return false;
   }
 
@@ -1022,32 +1530,45 @@ export class SkateSimulation {
     const prop = this.props.find((candidate) => candidate.id === grind.propId);
     const steer = Number(input.left) - Number(input.right);
     if (!prop || (steer && steer !== grind.entrySteer)) {
-      this.leaveGrind();
+      this.leaveGrind(undefined, steer);
       return;
     }
     grind.entrySteer = steer;
-    const oldX = state.x,
-      oldZ = state.z;
-    grind.slope = this.pathSlope(prop, grind.position);
+    const previous = { x: state.x, y: state.y, z: state.z };
+    grind.slope = this.pathSlope(
+      prop,
+      clamp(grind.position, grind.min, grind.max),
+    );
     const gravity =
       (-GRAVITY * grind.slope * grind.direction) /
       (1 + grind.slope * grind.slope);
     grind.speed = clamp(
-      grind.speed + ((input.backward ? -6 : -0.35) + gravity) * dt,
+      grind.speed +
+        (gravity - (input.backward ? 6 : grind.label === "50–50" ? 0.35 : 0.62)) * dt,
       0,
       MAX_SPEED,
     );
     grind.position += grind.direction * grind.speed * dt;
-    grind.cross = approach(grind.cross, grind.targetCross, 13, dt);
-    const angle =
-      Math.abs(grind.boardAngle) > Math.PI / 2
-        ? Math.sign(grind.boardAngle) * Math.PI
-        : 0;
+    const error = grind.cross - grind.targetCross;
+    const rate = GRIND_ALIGN_RATE;
+    const damp = Math.exp(-rate * dt);
+    const impulse = grind.crossVelocity + rate * error;
+    grind.cross = grind.targetCross + (error + impulse * dt) * damp;
+    grind.crossVelocity = (grind.crossVelocity - rate * impulse * dt) * damp;
+    const sliding = grind.label !== "50–50";
+    const angle = sliding
+      ? Math.sign(grind.boardAngle) * Math.PI / 2
+      : Math.abs(grind.boardAngle) > Math.PI / 2
+        ? Math.sign(grind.boardAngle) * Math.PI : 0;
     grind.boardAngle = approach(grind.boardAngle, angle, 13, dt);
     grind.pitchOffset = approach(grind.pitchOffset, 0, 13, dt);
     grind.rollOffset = approach(grind.rollOffset, 0, 13, dt);
     const heading = wrapAngle(grind.travelHeading + grind.boardAngle);
-    const base = this.planePose(prop, grind.axis, grind.position, heading);
+    const lastContact = clamp(grind.position, grind.min, grind.max);
+    const overhang = grind.position - lastContact;
+    const base = this.planePose(
+      prop, grind.axis, lastContact, heading, grind.supportPitch,
+    );
     state.pitch = base.pitch + grind.pitchOffset;
     state.roll = base.roll + grind.rollOffset;
     const offset = rotatedContact(
@@ -1055,53 +1576,90 @@ export class SkateSimulation {
         state.pitch,
         state.roll,
         grind.contactY,
-        0,
+        grind.contactZ,
       ),
       point =
         grind.axis === "x"
           ? toWorld(prop, grind.position, grind.cross)
           : toWorld(prop, grind.cross, grind.position);
-    state.y = this.railHeight(prop, grind.position) - offset.y;
+    // The leading truck can roll past the endpoint while the trailing
+    // truck still supports the board on the same tangent.
+    state.y =
+      this.railHeight(prop, lastContact) + grind.slope * overhang - offset.y;
     state.heading = heading;
+    const x = point.x - offset.x;
+    const z = point.z - offset.z;
+    state.y = this.railSupportHeight(prop, x, z, state.y);
     this.moveBoard(
-      point.x - offset.x - oldX,
-      point.z - offset.z - oldZ,
+      x - previous.x,
+      z - previous.z,
       dt,
       FLOOR,
       prop.id,
     );
-    state.distance += Math.hypot(state.x - oldX, state.z - oldZ);
+    state.distance += Math.hypot(state.x - previous.x, state.z - previous.z);
     if (this.pressedAgainstWall) {
+      this.leaveGrind({ x: this.flightX, z: this.flightZ });
+      return;
+    }
+    this.flightX = Math.sin(grind.travelHeading) * grind.speed;
+    this.flightZ = Math.cos(grind.travelHeading) * grind.speed;
+    if (this.resolveRailHit(previous, prop.id)) {
       this.leaveGrind({ x: this.flightX, z: this.flightZ });
       return;
     }
     state.speed = grind.speed;
     state.travelHeading = grind.travelHeading;
-    state.vy =
-      this.pathSlope(prop, grind.position) * grind.direction * grind.speed;
+    state.vy = grind.slope * grind.direction * grind.speed;
     state.grounded = false;
-    state.trickName = grind.label;
+    state.trickName = grindName(grind);
     state.trickTime = 0.35;
     if (
-      grind.position < grind.min ||
-      grind.position > grind.max ||
+      Math.abs(overhang) >= (sliding
+        ? BOARD_FOOTPRINT.halfWidth * 0.6
+        : TRUCK_Z * Math.abs(Math.cos(grind.boardAngle))) ||
       grind.speed < 0.18
     )
       this.leaveGrind();
   }
 
-  private leaveGrind(velocity?: Motion) {
+  private leaveGrind(velocity?: Motion, steer = 0) {
     const state = this.state,
       grind = state.grind;
     if (!grind) return;
     state.travelHeading = grind.travelHeading;
     this.flightX = velocity?.x ?? Math.sin(grind.travelHeading) * grind.speed;
     this.flightZ = velocity?.z ?? Math.cos(grind.travelHeading) * grind.speed;
-    this.syncFlightSpeed();
     this.flightActive = true;
     state.vy = grind.slope * grind.direction * grind.speed;
     state.grind = null;
     state.grounded = false;
     this.grindCooldown = 0.3;
+    const prop = this.props.find((item) => item.id === grind.propId);
+    if (steer && !velocity && prop && !isLedge(prop)) {
+      this.railSlip = {
+        x: steer * Math.cos(grind.travelHeading),
+        z: -steer * Math.sin(grind.travelHeading),
+        until: this.time + 0.32,
+        lean: 0.18,
+      };
+    }
+    if (grind.label !== "50–50") {
+      if (!velocity && prop && isLedge(prop)) {
+        const side = Math.sign(grind.targetCross);
+        this.flightX += Math.sin(prop.rotation) * side * 0.52;
+        this.flightZ += Math.cos(prop.rotation) * side * 0.52;
+        this.ledgeExit = { propId: prop.id, until: this.time + 0.24 };
+      }
+      this.beginFlightPose();
+      const from = state.heading;
+      this.yaw = {
+        from,
+        to: from + wrapAngle(grind.exitHeading - from),
+        start: this.time,
+        duration: clamp(this.remainingFlight() * 0.84, 0.10, 0.24),
+      };
+    }
+    this.syncFlightSpeed();
   }
 }

@@ -36,8 +36,6 @@ const EMPTY: Telemetry = {
   grounded: true,
   action: "",
   grinding: false,
-  labelX: 0,
-  labelY: 0,
 };
 type Locale = "en" | "zh";
 
@@ -55,6 +53,7 @@ export default function SkatePark({ lang }: { lang: Locale }) {
   >({});
   const [canUndo, setCanUndo] = useState(false);
   const [ready, setReady] = useState(false);
+  const [physicsReady, setPhysicsReady] = useState(false);
   const [error, setError] = useState(false);
   const [sound, setSound] = useState(true);
   const [notice, setNotice] = useState("");
@@ -67,7 +66,8 @@ export default function SkatePark({ lang }: { lang: Locale }) {
     let stopped = false;
     const initialise = async () => {
       try {
-        const { SkateEngine } = await import("./skate/engine");
+        const { SkateEngine, prepareSkatePhysics } =
+          await import("./skate/engine");
         if (stopped || !canvas.current) return;
         const instance = new SkateEngine(canvas.current, {
           onLayout: (items, undo) => {
@@ -94,7 +94,11 @@ export default function SkatePark({ lang }: { lang: Locale }) {
           },
         });
         if (stopped) instance.destroy();
-        else engine.current = instance;
+        else {
+          engine.current = instance;
+          await prepareSkatePhysics();
+          if (!stopped) setPhysicsReady(true);
+        }
       } catch (cause) {
         console.error("Skatepark could not start", cause);
         if (!stopped) setError(true);
@@ -110,7 +114,7 @@ export default function SkatePark({ lang }: { lang: Locale }) {
   }, [t.full, t.placed, t.restored]);
 
   function switchMode() {
-    if (!ready) return;
+    if (!ready || !physicsReady) return;
     const next = mode === "build" ? "play" : "build";
     engine.current?.setMode(next);
     setMode(next);
@@ -178,7 +182,7 @@ export default function SkatePark({ lang }: { lang: Locale }) {
         <button
           type="button"
           className={`skate-mode-button${mode === "play" ? " is-outline" : ""}`}
-          disabled={!ready}
+          disabled={!ready || !physicsReady}
           onClick={switchMode}
         >
           {mode === "build" ? t.start : t.build}
@@ -346,16 +350,17 @@ export default function SkatePark({ lang }: { lang: Locale }) {
               </button>
             </div>
           )}
-          {mode === "play" && telemetry.action && (
-            <div
-              className="skate-trick"
-              role="status"
-              style={{
-                left: `${Math.max(90, telemetry.labelX)}px`,
-                top: `${Math.max(40, telemetry.labelY)}px`,
-              }}
-            >
-              {telemetry.action}
+          {mode === "play" && (
+            <div className="skate-ride-hud">
+              <div className="skate-speed">
+                <strong>{Math.round(Math.abs(telemetry.speed) * 3.6)}</strong>
+                <span>km/h</span>
+              </div>
+              {telemetry.action && (
+                <span className="skate-trick" role="status">
+                  {telemetry.action}
+                </span>
+              )}
             </div>
           )}
           {mode === "play" && !hasFocus && (

@@ -2,10 +2,16 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import concreteFloorUrl from './assets/concrete-floor.webp?url';
 import concreteCastUrl from './assets/concrete-cast.webp?url';
+import brickUrl from './assets/street-brick.webp?url';
+import asphaltUrl from './assets/street-asphalt.webp?url';
 import {
-  DIMENSIONS, PARK_SIZE, PARK_CURB_WIDTH, STAIR_STEPS, STAIR_HEIGHT, STAIR_RUN, STAIR_START,
+  DIMENSIONS, BOARD_FOOTPRINT, SKATEBOARD, BOARD_CLEARANCE, BOARD_PIVOT,
+  PARK_SIZE, PARK_CURB_WIDTH, STAIR_STEPS, STAIR_HEIGHT, STAIR_RUN, STAIR_START,
   STAIR_TOP, RUNUP_END, ACCESS_END, STAIR_RAIL_MIN, STAIR_RAIL_MAX,
-  stairHeight, stairRailHeight, type ParkTheme, type PropKind,
+  BANK_TOP_START, BANK_TOP_END, bankHeight, stairHeight, stairRailHeight, deckKickHeight,
+  FLAT_BAR_TUBE_HEIGHT, FLAT_BAR_TUBE_DEPTH, FLAT_BAR_POST_HALF, RAIL_POST_SPACING,
+  ROUND_RAIL_RADIUS, ROUND_RAIL_POST_RADIUS, STAIR_RAIL_RADIUS, STAIR_RAIL_POST_RADIUS, STAIR_RAIL_POSTS,
+  type ParkTheme, type PropKind,
 } from './types';
 
 /**
@@ -16,7 +22,7 @@ import {
  */
 const COLORS = {
   concrete: '#bdbbc0', cap: '#e6e3e5', metal: '#818693', darkMetal: '#525963',
-  apricot: '#cf946d', wood: '#f0d0a5', woodEdge: '#d4ae7d', seam: '#c4a47f',
+  wood: '#f0d0a5', woodEdge: '#d4ae7d',
   indigo: '#5d59cc', grip: '#303344', ivory: '#eee7d5', silver: '#aab0b8',
 };
 
@@ -71,7 +77,7 @@ function instancedBoxes(parent: THREE.Object3D, instances: BoxInstance[], surfac
   return object;
 }
 
-type TextureKind = 'grip' | 'wood' | 'brick' | 'graphic';
+type TextureKind = 'grip' | 'wood';
 const textureTemplates = new Map<TextureKind, THREE.DataTexture>();
 
 function proceduralTexture(kind: TextureKind) {
@@ -88,23 +94,13 @@ function proceduralTexture(kind: TextureKind) {
     for (let x = 0; x < size; x++) {
       const noise = random();
       let r: number, g: number, b: number;
-      if (kind === 'graphic') {
-        const u = x / size, v = y / size;
-        const stripe = Math.abs(v - (.14 + .68 * u)) < .033 || Math.abs(v - (.4 + .43 * u)) < .018;
-        r = stripe ? 239 : 79 + noise * 4; g = stripe ? 222 : 74 + noise * 4; b = stripe ? 189 : 174 + noise * 5;
-      } else if (kind === 'wood') {
+      if (kind === 'wood') {
         const grain = Math.sin(y * .48 + Math.sin(x * .045) * 1.7) * 5 + Math.sin(y * 1.8 + x * .012) * 2;
         const streak = Math.sin(y * .074 + Math.sin(x * .013)) * 4;
         r = 240 + grain + streak + noise * 10; g = r - 7; b = r - 20;
-      } else if (kind === 'grip') {
-        const grit = noise < .035 ? 245 : 159 + noise * 67;
-        r = grit; g = grit; b = grit + 3;
       } else {
-        const row = Math.floor(y / 32);
-        const joint = y % 32 < 2 || (x + (row % 2) * 32) % 64 < 2;
-        r = joint ? 231 : 206 + noise * 25;
-        g = joint ? 224 : 196 + noise * 23;
-        b = joint ? 211 : 178 + noise * 20;
+        const grit = noise > .985 ? 215 : 171 + noise * 29;
+        r = grit; g = grit; b = grit + 3;
       }
       const index = (y * size + x) * 4;
       data[index] = Math.min(255, Math.max(0, r));
@@ -125,20 +121,22 @@ function proceduralTexture(kind: TextureKind) {
 }
 
 // Poly Haven CC0 diffuse maps, color graded and compressed for the skatepark.
-const concreteMaps = {
+const surfaceMaps = {
   floor: concreteFloorUrl, // https://polyhaven.com/a/concrete_floor_worn_001
   cast: concreteCastUrl, // https://polyhaven.com/a/scuffed_cement
+  brick: brickUrl, // https://polyhaven.com/a/brick_wall_11
+  asphalt: asphaltUrl, // https://polyhaven.com/a/asphalt_03
 };
-const concreteSources = new Map<keyof typeof concreteMaps, Promise<THREE.Texture>>();
+const surfaceSources = new Map<keyof typeof surfaceMaps, Promise<THREE.Texture>>();
 const CAST_TEXTURE_METERS = 1.6;
 
-function applyConcrete(
-  kind: keyof typeof concreteMaps, materials: THREE.MeshStandardMaterial[], repeatX = 1, repeatY = 1,
+function applySurfaceMap(
+  kind: keyof typeof surfaceMaps, materials: THREE.MeshStandardMaterial[], repeatX = 1, repeatY = 1,
 ) {
-  let source = concreteSources.get(kind);
+  let source = surfaceSources.get(kind);
   if (!source) {
-    source = new THREE.TextureLoader().loadAsync(concreteMaps[kind]);
-    concreteSources.set(kind, source);
+    source = new THREE.TextureLoader().loadAsync(surfaceMaps[kind]);
+    surfaceSources.set(kind, source);
   }
   // Meshes own their texture settings and share the decoded image.
   void source.then(loaded => {
@@ -152,13 +150,13 @@ function applyConcrete(
       surface.needsUpdate = true;
     }
   }, () => {
-    if (concreteSources.get(kind) === source) concreteSources.delete(kind);
+    if (surfaceSources.get(kind) === source) surfaceSources.delete(kind);
   });
 }
 
 function concreteBox(
   parent: THREE.Group, size: [number, number, number], position: [number, number, number],
-  surface: THREE.MeshStandardMaterial, name = '',
+  surface: THREE.MeshStandardMaterial, name = '', textureMeters = CAST_TEXTURE_METERS,
 ) {
   const object = box(parent, size, position, surface, name);
   const [x, y, z] = position;
@@ -170,7 +168,7 @@ function concreteBox(
     const top = normals.getY(i) !== 0;
     const u = side ? positions.getZ(i) + z : positions.getX(i) + x;
     const v = top ? positions.getZ(i) + z : positions.getY(i) + y;
-    uv.setXY(i, u / CAST_TEXTURE_METERS, v / CAST_TEXTURE_METERS);
+    uv.setXY(i, u / textureMeters, v / textureMeters);
   }
   return object;
 }
@@ -223,16 +221,23 @@ function rampBody(parent: THREE.Group, width: number, profile: THREE.Vector2[], 
 
   const first = profile[0];
   const last = profile[profile.length - 1];
-  const polygon = [new THREE.Vector2(first.x, 0), ...profile, new THREE.Vector2(last.x, 0)];
+  const polygon = [...profile];
+  if (first.y > 0) polygon.unshift(new THREE.Vector2(first.x, 0));
+  if (last.y > 0) polygon.push(new THREE.Vector2(last.x, 0));
   const triangles = THREE.ShapeUtils.triangulateShape(polygon, []);
   for (const x of [-width / 2, width / 2]) {
     const sideGeometry = new THREE.BufferGeometry();
-    const vertices: number[] = [];
+    const vertices: number[] = [], surfaceUV: number[] = [];
     for (const triangle of triangles) {
       const ordered = x < 0 ? [...triangle].reverse() : triangle;
-      for (const index of ordered) vertices.push(x, polygon[index].y, polygon[index].x);
+      for (const index of ordered) {
+        const point = polygon[index];
+        vertices.push(x, point.y, point.x);
+        surfaceUV.push(point.x / CAST_TEXTURE_METERS, point.y / CAST_TEXTURE_METERS);
+      }
     }
     sideGeometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+    sideGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(surfaceUV, 2));
     sideGeometry.computeVertexNormals();
     parent.add(mesh(sideGeometry, side, 'closed-side-panel'));
   }
@@ -242,17 +247,18 @@ function rampBody(parent: THREE.Group, width: number, profile: THREE.Vector2[], 
   }
 }
 
-function createLedge() {
+function createLedge(kind: 'ledge' | 'manualpad') {
   const group = new THREE.Group();
-  const { width, depth, height } = DIMENSIONS.ledge;
-  const concrete = material('#d3d0c9', .91);
-  const cap = material('#efeeeb', .78);
-  applyConcrete('cast', [concrete, cap]);
+  const { width, depth, height } = DIMENSIONS[kind];
+  const capHeight = kind === 'manualpad' ? .045 : .085;
+  const concrete = material(kind === 'manualpad' ? '#b8ada0' : '#d3d0c9', .91);
+  const cap = material(kind === 'manualpad' ? '#dfd7c9' : '#efeeeb', .78);
+  applySurfaceMap('cast', [concrete, cap]);
   const edge = material('#949ba4', .4, .5);
-  concreteBox(group, [width - .035, height - .085, depth - .035], [0, (height - .085) / 2, 0], concrete);
-  concreteBox(group, [width, .085, depth], [0, height - .0425, 0], cap);
-  for (const z of [-depth / 2 + .006, depth / 2 - .006]) {
-    box(group, [width - .01, .022, .014], [0, height - .035, z], edge);
+  concreteBox(group, [width - .035, height - capHeight, depth - .035], [0, (height - capHeight) / 2, 0], concrete);
+  concreteBox(group, [width, capHeight, depth], [0, height - capHeight / 2, 0], cap);
+  for (const z of [-depth / 2 + .007, depth / 2 - .007]) {
+    box(group, [width - .01, .022, .014], [0, height - capHeight * .42, z], edge);
   }
   return group;
 }
@@ -262,11 +268,42 @@ function createRail() {
   const { width, depth, height } = DIMENSIONS.rail;
   const steel = material(COLORS.metal, .36, .63);
   const feet = material('#777e88', .5, .45);
-  cylinder(group, .055, width, [0, height - .055, 0], steel, 'x', 20);
-  for (const x of [-width * .36, width * .36]) {
+  cylinder(group, ROUND_RAIL_RADIUS, width, [0, height - ROUND_RAIL_RADIUS, 0], steel, 'x', 20);
+  for (const x of [-width * RAIL_POST_SPACING, width * RAIL_POST_SPACING]) {
     box(group, [.27, .025, depth], [x, .0125, 0], feet);
-    cylinder(group, .04, height - .08, [x, (height - .08) / 2 + .025, 0], steel);
+    const postHeight = height - ROUND_RAIL_RADIUS - .025;
+    cylinder(group, ROUND_RAIL_POST_RADIUS, postHeight, [x, postHeight / 2 + .025, 0], steel);
     for (const offset of [-.09, .09]) cylinder(group, .01, .005, [x + offset, .028, 0], feet, 'y', 6);
+  }
+  return group;
+}
+
+function createFlatBar() {
+  const group = new THREE.Group();
+  const { width, depth, height } = DIMENSIONS.flatbar;
+  const steel = material('#626870', .42, .65);
+  const wornTop = material('#a4a9ac', .37, .72);
+  const feet = material('#535a60', .55, .50);
+  const topThickness = .016;
+  const tubeBottom = height - FLAT_BAR_TUBE_HEIGHT;
+  const tubeBodyHeight = FLAT_BAR_TUBE_HEIGHT - topThickness;
+  roundedBox(
+    group, [width, tubeBodyHeight, FLAT_BAR_TUBE_DEPTH],
+    [0, tubeBottom + tubeBodyHeight / 2, 0], steel, .008, 'flat-bar-steel-tube',
+  );
+  roundedBox(
+    group, [width, topThickness, FLAT_BAR_TUBE_DEPTH],
+    [0, height - topThickness / 2, 0], wornTop, .005, 'flat-bar-worn-top',
+  );
+  const plateHeight = .025;
+  const postWidth = FLAT_BAR_POST_HALF * 2;
+  const postHeight = tubeBottom - plateHeight;
+  for (const side of [-1, 1]) {
+    const x = side * width * RAIL_POST_SPACING;
+    roundedBox(group, [.21, plateHeight, depth], [x, plateHeight / 2, 0], feet, .007, 'flat-bar-footplate');
+    box(group, [postWidth, postHeight, postWidth], [x, plateHeight + postHeight / 2, 0], steel, 'flat-bar-post');
+    for (const z of [-.105, .105])
+      cylinder(group, .012, .007, [x, plateHeight + .0035, z], wornTop, 'y', 6);
   }
   return group;
 }
@@ -274,20 +311,28 @@ function createRail() {
 function createWedge() {
   const group = new THREE.Group();
   const { width, depth, height } = DIMENSIONS.ramp;
-  const cream = material(COLORS.wood);
-  cream.map = proceduralTexture('wood');
-  cream.map.repeat.set(1, 3);
-  cream.map.center.set(.5, .5);
-  cream.map.rotation = Math.PI / 2;
-  const side = material(COLORS.apricot);
+  const top = material('#d5c7b5', .81, .05);
+  applySurfaceMap('cast', [top], width / CAST_TEXTURE_METERS, depth / CAST_TEXTURE_METERS);
+  const side = material('#929c8c', .88);
+  applySurfaceMap('cast', [side]);
   side.side = THREE.DoubleSide;
-  rampBody(group, width, [new THREE.Vector2(-depth / 2, 0), new THREE.Vector2(depth / 2, height)], cream, side);
-  const seams: number[] = [];
-  for (let i = 1; i < 5; i++) {
-    const x = -width / 2 + width * i / 5;
-    seams.push(x, .001, -depth / 2 + .004, x, height - .001, depth / 2 - .004);
-  }
-  lines(group, seams, COLORS.seam, .38);
+  rampBody(group, width, [new THREE.Vector2(-depth / 2, 0), new THREE.Vector2(depth / 2, height)], top, side);
+  const trim = material('#818987', .42, .45);
+  box(group, [width - .02, .025, .035], [0, height - .017, depth / 2 - .02], trim);
+  return group;
+}
+
+function createBank() {
+  const group = new THREE.Group();
+  const { width, depth } = DIMENSIONS.bank;
+  const top = material('#d9d5ca', .87);
+  const side = material('#aca79a', .92);
+  side.side = THREE.DoubleSide;
+  applySurfaceMap('cast', [top], width / CAST_TEXTURE_METERS, depth / CAST_TEXTURE_METERS);
+  applySurfaceMap('cast', [side]);
+  const profile = [-depth / 2, BANK_TOP_START, BANK_TOP_END, depth / 2]
+    .map(z => new THREE.Vector2(z, bankHeight(z)));
+  rampBody(group, width, profile, top, side);
   return group;
 }
 
@@ -296,7 +341,7 @@ function createStairs(withRail = false) {
   const { width } = DIMENSIONS.stairs;
   const concrete = material('#c9c7c1', .88);
   const cap = material('#e4e2dc', .81);
-  applyConcrete('cast', [concrete, cap]);
+  applySurfaceMap('cast', [concrete, cap]);
   const nosing = material('#b6b8bd', .42, .3);
   const stepDepth = STAIR_RUN / STAIR_STEPS;
   for (let step = 0; step < STAIR_STEPS; step++) {
@@ -317,9 +362,10 @@ function createStairs(withRail = false) {
   const bank = new THREE.Group();
   bank.name = 'access-bank';
   const bankSurface = material('#dfddd7', .89);
-  applyConcrete('cast', [bankSurface], width / CAST_TEXTURE_METERS,
+  applySurfaceMap('cast', [bankSurface], width / CAST_TEXTURE_METERS,
     Math.hypot(ACCESS_END - RUNUP_END, STAIR_HEIGHT) / CAST_TEXTURE_METERS);
-  const bankSide = material('#a09d96', .92);
+  const bankSide = material('#c0bbb1', .91);
+  applySurfaceMap('cast', [bankSide]);
   bankSide.side = THREE.DoubleSide;
   rampBody(bank, width, [new THREE.Vector2(RUNUP_END, STAIR_HEIGHT), new THREE.Vector2(ACCESS_END, 0)], bankSurface, bankSide);
   group.add(bank);
@@ -361,7 +407,7 @@ function createStairs(withRail = false) {
 
   if (withRail) {
     const steel = material('#8d939f', .29, .74);
-    const radius = .045;
+    const radius = STAIR_RAIL_RADIUS;
     // Vertical section rings make the upper envelope exactly stairRailHeight(z),
     // including the end planes; no rail geometry escapes the stair footprint.
     const vertices: number[] = [], indices: number[] = [];
@@ -392,10 +438,10 @@ function createStairs(withRail = false) {
       if (z === STAIR_RAIL_MIN) cap.rotation.y = Math.PI;
       group.add(cap);
     }
-    for (const z of [STAIR_RAIL_MIN + .3, (STAIR_RAIL_MIN + STAIR_TOP) / 2, STAIR_RAIL_MAX - .2]) {
+    for (const z of STAIR_RAIL_POSTS) {
       const bottom = stairHeight(z);
       const top = stairRailHeight(z) - radius;
-      cylinder(group, .032, top - bottom, [0, (bottom + top) / 2, z], steel, 'y', 12);
+      cylinder(group, STAIR_RAIL_POST_RADIUS, top - bottom, [0, (bottom + top) / 2, z], steel, 'y', 12);
       box(group, [.18, .024, .18], [0, bottom + .012, z], steel);
     }
   }
@@ -459,7 +505,8 @@ function createTable() {
 
 export function createProp(kind: PropKind): THREE.Group {
   const factories: Record<PropKind, () => THREE.Group> = {
-    ledge: createLedge, rail: createRail, ramp: createWedge,
+    ledge: () => createLedge('ledge'), manualpad: () => createLedge('manualpad'),
+    rail: createRail, flatbar: createFlatBar, ramp: createWedge, bank: createBank,
     stairs: () => createStairs(), stairrail: () => createStairs(true), bin: createBin, table: createTable,
   };
   const group = factories[kind]();
@@ -468,36 +515,48 @@ export function createProp(kind: PropKind): THREE.Group {
   return group;
 }
 
+const deckHalfLength = BOARD_FOOTPRINT.halfLength;
+const deckBevel = .0018;
+const deckRows = 72;
+
 function deckHalfWidth(z: number) {
-  const rounded = Math.max(0, (Math.abs(z) - .39) / .21);
-  return .19 * Math.sqrt(Math.max(0, 1 - rounded * rounded));
+  const shoulder = z >= 0 ? .423 : .441;
+  const round = Math.max(0, (Math.abs(z) - shoulder) / (deckHalfLength - shoulder));
+  const taper = z >= 0 ? .02 : .045;
+  return BOARD_FOOTPRINT.halfWidth * (1 - taper * (z / deckHalfLength) ** 2)
+    * Math.sqrt(Math.max(0, 1 - round ** 2));
 }
 
 function deckCenterHeight(x: number, z: number) {
-  const kick = Math.max(0, (Math.abs(z) - .38) / .22);
-  const halfWidth = Math.max(.001, deckHalfWidth(z));
-  return .25 + (z > 0 ? .066 : .057) * kick * kick + .016 * Math.min(1, (x / halfWidth) ** 2);
+  const halfWidth = Math.max(.0001, deckHalfWidth(z));
+  const shoulderBlend = 1 - THREE.MathUtils.smoothstep(Math.abs(z), .395, deckHalfLength);
+  const concave = .0105 * Math.min(1, (x / halfWidth) ** 2) * shoulderBlend;
+  return BOARD_PIVOT + deckKickHeight(z) + concave;
 }
 
-function deckSurface(scale: number, offset: number, bevelInset = 0) {
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  const rows = 64, columns = 16;
-  for (let row = 0; row <= rows; row++) {
-    const z = (-.6 + 1.2 * row / rows) * scale;
-    const outline = deckHalfWidth(z / scale) * scale;
-    const halfWidth = Math.max(0, outline - bevelInset * Math.min(1, outline / .03));
+function deckEdgeX(z: number, offset: number) {
+  const outline = deckHalfWidth(z);
+  const bevel = deckBevel * Math.abs(offset / (SKATEBOARD.thickness / 2)) ** 3;
+  return Math.max(0, outline - bevel * Math.min(1, outline / .02));
+}
+
+function deckSurface(offset: number, underside = false) {
+  const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
+  const columns = 16;
+  for (let row = 0; row <= deckRows; row++) {
+    const z = deckHalfLength * (2 * row / deckRows - 1);
+    const halfWidth = deckEdgeX(z, offset);
     for (let column = 0; column <= columns; column++) {
-      const x = (-1 + 2 * column / columns) * halfWidth;
+      const x = (2 * column / columns - 1) * halfWidth;
       positions.push(x, deckCenterHeight(x, z) + offset, z);
-      uvs.push((z + .6) / 1.2, .5 + x / .38);
+      uvs.push(.5 + z / (2 * deckHalfLength), .5 + x / (2 * BOARD_FOOTPRINT.halfWidth));
     }
   }
-  for (let row = 0; row < rows; row++) {
+  for (let row = 0; row < deckRows; row++) {
     for (let column = 0; column < columns; column++) {
       const a = row * (columns + 1) + column, b = a + columns + 1;
-      indices.push(a, b, a + 1, a + 1, b, b + 1);
+      if (underside) indices.push(a, a + 1, b, a + 1, b + 1, b);
+      else indices.push(a, b, a + 1, a + 1, b, b + 1);
     }
   }
   const geometry = new THREE.BufferGeometry();
@@ -508,127 +567,152 @@ function deckSurface(scale: number, offset: number, bevelInset = 0) {
   return geometry;
 }
 
+function deckPly() {
+  const shades = ['#b49170', '#d2b28b', '#bd9a76', '#dac19a', '#bf9d78', '#d3b48a', '#c5a582'];
+  const thickness = SKATEBOARD.thickness;
+  const positions: number[] = [], uv: number[] = [], colors: number[] = [];
+  const point = (side: number, z: number, offset: number) => {
+    const x = side * deckEdgeX(z, offset);
+    return [x, deckCenterHeight(x, z) + offset, z];
+  };
+  for (let layer = 0; layer < shades.length; layer++) {
+    const color = new THREE.Color(shades[layer]);
+    const lower = thickness * (layer / shades.length - .5);
+    const upper = lower + thickness / shades.length;
+    for (const side of [-1, 1]) {
+      for (let row = 0; row < deckRows; row++) {
+        const aZ = deckHalfLength * (2 * row / deckRows - 1);
+        const bZ = deckHalfLength * (2 * (row + 1) / deckRows - 1);
+        const a = point(side, aZ, lower), b = point(side, bZ, lower);
+        const c = point(side, aZ, upper), d = point(side, bZ, upper);
+        for (const vertex of [a, b, c, c, b, d]) {
+          positions.push(...vertex);
+          uv.push(.5 + vertex[2] / (2 * deckHalfLength), 4 * vertex[1]);
+          colors.push(color.r, color.g, color.b);
+        }
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  const maple = material('#ffffff', .76);
+  maple.side = THREE.DoubleSide;
+  maple.vertexColors = true;
+  maple.map = proceduralTexture('wood');
+  return mesh(geometry, maple, 'rounded-maple-ply-edge');
+}
+
+function truckPart(
+  parent: THREE.Group, from: THREE.Vector3, to: THREE.Vector3,
+  radiusFrom: number, radiusTo: number, surface: THREE.Material, name: string, segments = 16,
+) {
+  const direction = to.clone().sub(from);
+  const part = mesh(new THREE.CylinderGeometry(radiusTo, radiusFrom, direction.length(), segments), surface, name);
+  part.position.copy(from).lerp(to, .5);
+  part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+  parent.add(part);
+}
+
 export function createSkateboard(): THREE.Group {
   const group = new THREE.Group();
   group.name = 'skateboard';
-  const indigo = material('#625dd9', .48);
-  indigo.side = THREE.DoubleSide;
-  const grip = material('#353643', .98);
-  grip.side = THREE.DoubleSide;
+  const { thickness, wheelRadius, wheelHalfWidth, wheelX, mountZ, axleZ, hangerRadius } = SKATEBOARD;
+  const grip = material('#30312f', .97);
   grip.map = proceduralTexture('grip');
   grip.map.repeat.set(3, 1);
   grip.bumpMap = grip.map;
-  grip.bumpScale = .0012;
-  const silver = material('#b9c1cd', .24, .83);
-  const axleSteel = material('#8b939f', .25, .88);
-  const wheelMaterial = material('#f5e9d2', .63);
-  const bearingMaterial = material('#777e88', .28, .82);
-  const bushingMaterial = material('#666084', .7);
-  const boltMaterial = material('#d0d4df', .26, .8);
-  const black = material('#343743', .86);
+  grip.bumpScale = .00055;
+  const underside = material('#3e5750', .64);
+  const aluminum = material('#a7aba5', .37, .7);
+  const steel = material('#848986', .35, .82);
+  const urethane = material('#e4dac6', .72);
+  const bearing = material('#555956', .36, .72);
+  const bushings = material('#655246', .78);
+  const rubber = material('#383a35', .91);
 
-  group.add(mesh(deckSurface(1, .0225, .003), indigo, 'indigo-deck'));
-  const graphic = material('#ffffff', .52);
-  graphic.side = THREE.DoubleSide;
-  graphic.map = proceduralTexture('graphic');
-  group.add(mesh(deckSurface(1, -.0225, .003), graphic, 'deck-underside'));
-  group.add(mesh(deckSurface(.88, .024), grip, 'grip-inset'));
+  group.add(mesh(deckSurface(thickness / 2), grip, 'matte-grip-deck'));
+  group.add(mesh(deckSurface(-thickness / 2, true), underside, 'satin-deck-underside'));
+  group.add(deckPly());
 
-  const plyColors = ['#a4774c', '#e7c798', '#c49360', '#efce9c', '#b88555', '#e9c596', '#ba885a', '#e5bd89'];
-  const woodTexture = proceduralTexture('wood');
-  const layers = [-.0225, -.018, -.012, -.006, 0, .006, .012, .018, .0225];
-  const edgeVertices: number[] = [], edgeUvs: number[] = [];
-  const edgeGeometry = new THREE.BufferGeometry();
-  const edgePoint = (sign: number, z: number, offset: number) => {
-    const outline = deckHalfWidth(z);
-    const bevel = .003 * Math.abs(offset / .0225) ** 8 * Math.min(1, outline / .03);
-    const x = sign * Math.max(0, outline - bevel);
-    return [x, deckCenterHeight(x, z) + offset, z];
-  };
-  const plyMaterials = plyColors.map(color => {
-    const surface = material(color, .68);
-    surface.map = woodTexture;
-    surface.side = THREE.DoubleSide;
-    return surface;
-  });
-  for (let layer = 0; layer < layers.length - 1; layer++) {
-    const start = edgeVertices.length / 3;
-    for (const sign of [-1, 1]) {
-      for (let row = 0; row < 64; row++) {
-        const za = -.6 + 1.2 * row / 64, zb = -.6 + 1.2 * (row + 1) / 64;
-        const a = edgePoint(sign, za, layers[layer]), b = edgePoint(sign, zb, layers[layer]);
-        const c = edgePoint(sign, za, layers[layer + 1]), d = edgePoint(sign, zb, layers[layer + 1]);
-        edgeVertices.push(...a, ...b, ...c, ...c, ...b, ...d);
-        for (const point of [a, b, c, c, b, d]) edgeUvs.push((point[2] + .6) / 1.2, (point[1] - .2) * 2);
-      }
-    }
-    edgeGeometry.addGroup(start, edgeVertices.length / 3 - start, layer);
-  }
-  edgeGeometry.setAttribute('position', new THREE.Float32BufferAttribute(edgeVertices, 3));
-  edgeGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(edgeUvs, 2));
-  edgeGeometry.computeVertexNormals();
-  group.add(mesh(edgeGeometry, plyMaterials, 'rounded-maple-ply-edge'));
-
-  const wheels: THREE.Group[] = [];
   const tireGeometry = new THREE.LatheGeometry([
-    new THREE.Vector2(.018, -.0275), new THREE.Vector2(.04, -.0275),
-    new THREE.Vector2(.058, -.027), new THREE.Vector2(.068, -.0235),
-    new THREE.Vector2(.0735, -.015), new THREE.Vector2(.075, -.005),
-    new THREE.Vector2(.075, .005), new THREE.Vector2(.0735, .015),
-    new THREE.Vector2(.068, .0235), new THREE.Vector2(.058, .027),
-    new THREE.Vector2(.04, .0275), new THREE.Vector2(.018, .0275),
+    new THREE.Vector2(.0105, -wheelHalfWidth), new THREE.Vector2(.025, -wheelHalfWidth),
+    new THREE.Vector2(.034, -.015), new THREE.Vector2(.0385, -.011),
+    new THREE.Vector2(wheelRadius, -.006), new THREE.Vector2(wheelRadius, .006),
+    new THREE.Vector2(.0385, .011), new THREE.Vector2(.034, .015),
+    new THREE.Vector2(.025, wheelHalfWidth), new THREE.Vector2(.0105, wheelHalfWidth),
   ], 32);
-  const bearingGeometry = new THREE.TorusGeometry(.02, .0014, 6, 20);
-  const wheelStripeGeometry = new THREE.TorusGeometry(.048, .0008, 5, 28);
-  const wheelStripe = material('#d2bfa0', .75);
-  for (const z of [-.36, .36]) {
-    const towardCenter = z > 0 ? -1 : 1;
-    roundedBox(group, [.145, .006, .125], [0, .224, z], black, .002, 'rubber-riser');
-    roundedBox(group, [.14, .027, .12], [0, .208, z], silver, .007, 'truck-baseplate');
-    beam(group, new THREE.Vector3(0, .192, z - towardCenter * .025), new THREE.Vector3(0, .105, z + towardCenter * .025), .039, silver);
-    cylinder(group, .026, .029, [0, .159, z + towardCenter * .012], bushingMaterial, 'y', 16);
-    cylinder(group, .029, .005, [0, .142, z + towardCenter * .012], axleSteel, 'y', 16);
-    cylinder(group, .016, .065, [0, .149, z + towardCenter * .012], axleSteel, 'y', 12);
-    cylinder(group, .013, .011, [0, .181, z + towardCenter * .012], boltMaterial, 'y', 6);
-    roundedBox(group, [.245, .045, .057], [0, .105, z], silver, .012, 'cast-truck-hanger');
-    cylinder(group, .022, .344, [0, .075, z], axleSteel, 'x', 20).name = 'truck-contact-axle';
-    for (const x of [-.16, .16]) {
+  const hangerGeometry = new THREE.LatheGeometry([
+    new THREE.Vector2(.009, -.108), new THREE.Vector2(.011, -.104),
+    new THREE.Vector2(.012, -.068), new THREE.Vector2(hangerRadius, -.024),
+    new THREE.Vector2(hangerRadius, .024), new THREE.Vector2(.012, .068),
+    new THREE.Vector2(.011, .104), new THREE.Vector2(.009, .108),
+  ], 24);
+  const wheels: THREE.Group[] = [];
+  const axle = axleZ - mountZ;
+
+  // Both standard trucks use the same casting. Pivot cups face the kicks
+  // and the kingpins sit on the wheelbase side of each hanger.
+  for (const side of [1, -1]) {
+    const truck = new THREE.Group();
+    truck.name = side > 0 ? 'nose-truck' : 'tail-truck';
+    truck.rotation.y = side > 0 ? 0 : Math.PI;
+    truck.position.z = side * mountZ;
+    group.add(truck);
+
+    roundedBox(truck, [.114, .012, .109], [0, BOARD_CLEARANCE - .006, 0], aluminum, .0028, 'four-hole-baseplate');
+    const pivotSeat = new THREE.Vector3(0, BOARD_CLEARANCE - .007, .048);
+    const pivotMouth = new THREE.Vector3(0, BOARD_CLEARANCE - .030, .043);
+    truckPart(truck, pivotSeat, pivotMouth, .019, .014, aluminum, 'cast-pivot-socket');
+    truckPart(truck, pivotMouth, new THREE.Vector3(0, .085, .041), .012, .010, rubber, 'pivot-cup');
+
+    const hanger = mesh(hangerGeometry, aluminum, 'tapered-cast-hanger');
+    hanger.rotation.z = Math.PI / 2;
+    hanger.position.set(0, wheelRadius, axle);
+    truck.add(hanger);
+    truckPart(truck, new THREE.Vector3(0, wheelRadius + .006, axle),
+      new THREE.Vector3(0, .089, .042), .018, .007, aluminum, 'hanger-pivot-stem');
+
+    const pinTop = new THREE.Vector3(0, BOARD_CLEARANCE - .009, -.041);
+    const pinTip = new THREE.Vector3(0, .026, -.018);
+    const pin = (t: number) => pinTop.clone().lerp(pinTip, t);
+    truckPart(truck, pinTop, pinTip, .0058, .0058, steel, 'inclined-kingpin');
+    truckPart(truck, pin(.10), pin(.43), .017, .0145, bushings, 'boardside-bushing');
+    truckPart(truck, pin(.43), pin(.61), .016, .015, aluminum, 'hanger-bushing-seat');
+    truckPart(truck, new THREE.Vector3(0, wheelRadius + .009, axle),
+      pin(.50), .016, .0145, aluminum, 'hanger-yoke');
+    truckPart(truck, pin(.61), pin(.86), .014, .0103, bushings, 'roadside-bushing');
+    truckPart(truck, pin(.86), pin(.91), .0118, .0118, steel, 'bushing-washer');
+    truckPart(truck, pin(.91), pinTip, .0085, .0085, steel, 'kingpin-locknut', 6);
+
+    cylinder(truck, .006, 2 * (wheelX + wheelHalfWidth + .004), [0, wheelRadius, axle], steel, 'x', 16).name = 'continuous-steel-axle';
+    for (const direction of [-1, 1]) {
       const wheel = new THREE.Group();
-      wheel.name = `wheel-${z > 0 ? 'front' : 'rear'}-${x < 0 ? 'left' : 'right'}`;
-      wheel.userData.isWheel = true;
-      wheel.userData.rotationAxis = 'x';
-      wheel.position.set(x, .075, z);
-      // Child geometry has an X axle; animate the parent group's rotation.x.
-      const tire = mesh(tireGeometry, wheelMaterial, 'rounded-urethane-wheel');
+      wheel.name = `wheel-${side > 0 ? 'front' : 'rear'}-${direction < 0 ? 'left' : 'right'}`;
+      wheel.position.set(direction * wheelX, wheelRadius, axle);
+      wheel.userData.spinDirection = side;
+      const tire = mesh(tireGeometry, urethane, 'rounded-urethane-wheel');
       tire.rotation.z = Math.PI / 2;
       wheel.add(tire);
-      cylinder(wheel, .0175, .058, [0, 0, 0], bearingMaterial, 'x', 16);
       for (const face of [-1, 1]) {
-        const bearing = mesh(bearingGeometry, boltMaterial);
-        bearing.rotation.y = Math.PI / 2;
-        bearing.position.x = face * .0275;
-        wheel.add(bearing);
-        const stripe = mesh(wheelStripeGeometry, wheelStripe);
-        stripe.rotation.y = Math.PI / 2;
-        stripe.position.x = face * .0277;
-        wheel.add(stripe);
-        cylinder(wheel, .009, .003, [face * .028, 0, 0], boltMaterial, 'x', 6);
+        const x = face * (wheelHalfWidth - .0015);
+        cylinder(wheel, .0125, .0033, [x, 0, 0], bearing, 'x', 20);
       }
-      group.add(wheel);
+      cylinder(wheel, .008, .004, [direction * (wheelHalfWidth + .001), 0, 0], steel, 'x', 6).name = 'axle-locknut';
       wheels.push(wheel);
+      truck.add(wheel);
     }
-    for (const x of [-.06, .06]) {
-      for (const offset of [-.035, .035]) {
-        const boltZ = z + offset;
-        const y = deckCenterHeight(x, boltZ) + .026;
-        cylinder(group, .007, .003, [x, y, boltZ], boltMaterial, 'y', 12);
-        const slot = box(group, [.007, .0006, .0014], [x, y + .0017, boltZ], black);
-        slot.rotation.y = Math.PI / 4;
+    for (const x of [-.039, .039]) {
+      for (const offset of [-.04, .04]) {
+        const boltZ = side * (mountZ + offset);
+        const y = deckCenterHeight(x, boltZ) + thickness / 2;
+        cylinder(group, .0047, .0014, [x, y, boltZ], steel, 'y', 12).name = 'flush-mounting-bolt';
       }
     }
   }
   group.userData.wheels = wheels;
-  group.userData.contactHeights = { truck: .053, deck: .2275 };
   return group;
 }
 
@@ -701,63 +785,47 @@ function addBench(parent: THREE.Group, x: number, z: number, rotation = 0) {
   parent.add(group);
 }
 
-/** Architecture stays beyond the skateable rectangle; windows use instancing. */
-function addBuilding(parent: THREE.Group, x: number, z: number, width: number, height: number, depth: number, color: string, rotation = 0, base = -.16) {
-  const group = new THREE.Group();
-  group.position.set(x, base, z);
-  group.rotation.y = rotation;
-  const facade = material(color, .9);
-  const trim = material('#ded7cc', .85);
-  const glass = material('#8d9ba2', .35, .18);
-  cameraOccluder(box(group, [width, height, depth], [0, height / 2, 0], facade, 'city-building'));
-  const windows: BoxInstance[] = [];
-  const columns = Math.max(2, Math.floor(width / 1.45));
-  for (let row = 0; row < Math.floor((height - 1.4) / 1.55); row++) {
-    const y = 2.4 + row * 1.55;
-    for (let column = 0; column < columns; column++) {
-      windows.push({ position: [-width / 2 + (column + .5) * width / columns, y, depth / 2 + .025], size: [.64, .91, .04], color: (column + row) % 5 === 0 ? '#d3c8b4' : '#97a5ad' });
-    }
-    for (const side of [-1, 1]) {
-      for (let column = 0; column < Math.floor(depth / 1.7); column++) {
-        windows.push({ position: [side * (width / 2 + .025), y, -depth / 2 + (column + .5) * 1.7], size: [.04, .91, .64] });
-      }
-    }
-  }
-  const glazing = cameraOccluder(instancedBoxes(group, windows, glass, 'city-windows'));
-  glazing.castShadow = false;
-  const trims: BoxInstance[] = [
-    { position: [0, height + .03, 0], size: [width + .22, .14, depth + .22] },
-    { position: [0, .27, depth / 2 + .045], size: [width, .38, .09] },
-    { position: [0, 1.93, depth / 2 + .13], size: [width - .16, .12, .3] },
-  ];
-  for (let y = 3.2; y < height; y += 3.1) trims.push({ position: [0, y, depth / 2 + .055], size: [width, .065, .13] });
-  cameraOccluder(instancedBoxes(group, trims, trim, 'facade-cornices'));
-  const doors = material('#798386', .63, .1);
-  cameraOccluder(box(group, [.95, 1.75, .05], [0, .875, depth / 2 + .04], doors, 'street-entrance'));
-  const awning = material('#9c9b8c', .82);
-  cameraOccluder(box(group, [Math.min(width - .4, 3.6), .085, .7], [0, 2.09, depth / 2 + .29], awning));
-  parent.add(group);
-}
-
 function addPlaza(group: THREE.Group, halfX: number, halfZ: number) {
-  const paving = material('#d2ccc3', .95);
-  box(group, [PARK_SIZE.width + 13, .12, 3.3], [0, -.09, -halfZ - 1.8], paving, 'plaza-sidewalk');
-  const asphalt = material('#a3a1a0', .98);
+  const paving = material('#c6c1b3', .92);
+  applySurfaceMap('cast', [paving], 20, 2);
+  box(group, [PARK_SIZE.width + 10, .12, 3.3], [0, -.09, -halfZ - 1.8], paving, 'plaza-sidewalk');
+  const asphalt = material('#a5a5a1', .92);
+  applySurfaceMap('asphalt', [asphalt], 26, 2.9);
   box(group, [PARK_SIZE.width + 30, .04, 6.6], [0, -.16, -halfZ - 7], asphalt, 'street');
-  const lanePaint = material('#e2dcd0', .95);
+  const lanePaint = material('#d2c9ac', .88);
   const dashes: BoxInstance[] = [];
   for (let x = -halfX - 12; x < halfX + 12; x += 4.2) dashes.push({ position: [x, -.136, -halfZ - 7], size: [1.7, .003, .1] });
   instancedBoxes(group, dashes, lanePaint);
-  const colors = ['#c4bfb4', '#bfc4c2', '#d1c0ad', '#c1bdc0', '#b9c2c3', '#ccc5ba', '#c0bdb4'];
-  for (let i = 0; i < 7; i++) {
-    const x = (i - 3) * 8.5;
-    addBuilding(group, x, -halfZ - 13.5, 7.8, 7.4 + (i * 7 % 5) * 1.35, 5.2, colors[i]);
-  }
-  addBuilding(group, -halfX - 8, 5, 10.5, 8.5, 5, '#cac3b6', Math.PI / 2);
-  addBuilding(group, halfX + 8, -3, 11, 9.8, 5, '#c8c5c2', -Math.PI / 2);
+
+  const brick = material('#e1cbb4', .86);
+  applySurfaceMap('brick', [brick]);
+  concreteBox(group, [7.6, .52, .42], [halfX - 5.8, .13, -halfZ - 2.8], brick, 'brick retaining wall', 3.9);
+  concreteBox(group, [7.6, .52, .42], [-halfX + 5.8, .13, -halfZ - 2.8], brick, 'brick retaining wall', 3.9);
+
+  const planted = material('#777967', .98);
+  applySurfaceMap('asphalt', [planted], 1.5, 9);
   for (const sign of [-1, 1]) {
-    addPlanter(group, sign * (halfX + 2), -halfZ + 4, true);
-    addPlanter(group, sign * (halfX + 2), 3.5, true);
+    box(group, [2.65, .045, 31], [sign * (halfX + 4.5), -.15, .2], planted, 'planted verge');
+  }
+  const steel = material('#3a4545', .54, .52);
+  const railings: BoxInstance[] = [];
+  const wires: number[] = [];
+  for (const sign of [-1, 1]) {
+    const x = sign * (halfX + .78);
+    const minZ = -halfZ + .8, maxZ = halfZ - .8;
+    for (let z = minZ; z < maxZ + .01; z += (maxZ - minZ) / 12)
+      railings.push({ position: [x, .55, z], size: [.072, 1.3, .072] });
+    for (const y of [.13, 1.19])
+      railings.push({ position: [x, y, 0], size: [.037, .041, maxZ - minZ] });
+    for (let z = minZ + .065; z < maxZ; z += .13)
+      wires.push(x, .13, z, x, 1.19, z);
+  }
+  cameraOccluder(instancedBoxes(group, railings, steel, 'plaza perimeter railing'));
+  // Lines remain cheap at a distance and do not dominate the play view.
+  lines(group, wires, '#34433f', .24);
+  for (const sign of [-1, 1]) {
+    addPlanter(group, sign * (halfX + 2.45), -halfZ + 4);
+    addPlanter(group, sign * (halfX + 2.45), 3.5);
     addPlanter(group, sign * (halfX + 1.8), halfZ - 3);
     addBench(group, sign * (halfX + 2), -5, Math.PI / 2);
     addLamp(group, sign * (halfX + 1.2), -halfZ - 1.9);
@@ -772,8 +840,7 @@ function addWarehouse(group: THREE.Group, halfX: number, halfZ: number) {
   const height = 8.4;
   const backZ = -halfZ - 1.6, leftX = -halfX - 1.6;
   const wall = material('#d5c8b5', .96);
-  wall.map = proceduralTexture('brick');
-  wall.map.repeat.set(15, 3.5);
+  applySurfaceMap('brick', [wall], 12, 2.1);
   const steel = material('#727c82', .54, .44);
   const paleSteel = material('#a3aaad', .6, .24);
   cameraOccluder(box(group, [PARK_SIZE.width + 4, height, .28], [0, height / 2 - .16, backZ], wall, 'warehouse-back-wall'));
@@ -845,16 +912,6 @@ function addRooftop(group: THREE.Group, halfX: number, halfZ: number) {
     for (const z of [-halfZ + .12, halfZ - .12]) cameraOccluder(cylinder(group, .022, PARK_SIZE.width, [0, y, z], steel, 'x', 10));
     for (const x of [-halfX + .12, halfX - .12]) cameraOccluder(cylinder(group, .022, PARK_SIZE.depth, [x, y, 0], steel, 'z', 10));
   }
-  const colors = ['#c3c2c1', '#c0c5c7', '#cbc3bc', '#bbc2c5', '#cac6c2', '#c1bdbb', '#c6c7c5'];
-  for (let i = 0; i < 7; i++) {
-    addBuilding(group, (i - 3) * 10.8, -halfZ - 13 - (i % 2) * 3, 7.7 + i % 3, 12 + (i * 7 % 6) * 2.1, 6, colors[i], 0, -12);
-  }
-  addBuilding(group, -halfX - 12, 0, 12.5, 17, 7, '#c2c5c4', Math.PI / 2, -12);
-  addBuilding(group, halfX + 12, 4, 10, 14.5, 7, '#c8c5c4', -Math.PI / 2, -12);
-  const distant: BoxInstance[] = [];
-  for (let i = 0; i < 15; i++) distant.push({ position: [(i - 7) * 6.4, -5.5 + (i % 4), -halfZ - 28 - i % 3 * 3], size: [4.5 + i % 3, 13 + i % 5 * 2, 5] });
-  const skyline = instancedBoxes(group, distant, material('#d4d0cd'), 'distant-skyline');
-  skyline.castShadow = false;
   const housing = material('#b3b9b5', .68, .25);
   const vent = material('#7f8b8f', .55, .4);
   for (const x of [-7, 7]) {
@@ -903,8 +960,8 @@ function addParkFloor(group: THREE.Group, theme: ParkTheme) {
       indices.push(start, start + 2, start + 1, start + 1, start + 2, start + 3);
     }
   }
-  const floor = material(theme === 'warehouse' ? '#e7e2d8' : '#eeefed', .88);
-  applyConcrete('floor', [floor]);
+  const floor = material(theme === 'warehouse' ? '#c6c4ba' : '#dfddd6', .83);
+  applySurfaceMap('floor', [floor]);
   floor.vertexColors = true;
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -926,21 +983,24 @@ export function createEnvironment(theme: ParkTheme): THREE.Group {
   group.name = `environment-${theme}`;
   const halfX = PARK_SIZE.width / 2, halfZ = PARK_SIZE.depth / 2;
   addParkFloor(group, theme);
-  const backdrop = material(theme === 'rooftop' ? '#cfc8c1' : '#ded9d0', 1);
-  box(group, [PARK_SIZE.width + 90, .12, PARK_SIZE.depth + 90], [0, theme === 'rooftop' ? -13 : -.24, 0], backdrop, 'surrounding-ground');
+  const backdrop = material(theme === 'rooftop' ? '#8d8780' : '#c3c0b8', .94);
+  if (theme === 'plaza') applySurfaceMap('asphalt', [backdrop], 39, 36);
+  const apron = box(group, [PARK_SIZE.width + 75, .12, PARK_SIZE.depth + 66], [0, theme === 'rooftop' ? -13 : -.24, 0], backdrop, 'surrounding-ground');
+  apron.castShadow = false;
 
-  const curb = material('#aaa9af', .9);
-  const curbTop = material('#d4d0ce', .84);
+  const curb = material('#d2ccc0', .91);
+  const curbTop = material('#ebe7de', .84);
+  applySurfaceMap('cast', [curb, curbTop]);
   const curbHeight = theme === 'rooftop' ? .42 : .25;
   const thickness = PARK_CURB_WIDTH;
   const bodyHeight = curbHeight - .035;
   for (const x of [-halfX + thickness / 2, halfX - thickness / 2]) {
-    box(group, [thickness, bodyHeight, PARK_SIZE.depth], [x, bodyHeight / 2, 0], curb, 'boundary-curb');
-    box(group, [thickness, .035, PARK_SIZE.depth], [x, curbHeight - .0175, 0], curbTop);
+    concreteBox(group, [thickness, bodyHeight, PARK_SIZE.depth], [x, bodyHeight / 2, 0], curb, 'boundary-curb');
+    concreteBox(group, [thickness, .035, PARK_SIZE.depth], [x, curbHeight - .0175, 0], curbTop);
   }
   for (const z of [-halfZ + thickness / 2, halfZ - thickness / 2]) {
-    box(group, [PARK_SIZE.width - thickness * 2, bodyHeight, thickness], [0, bodyHeight / 2, z], curb, 'boundary-curb');
-    box(group, [PARK_SIZE.width - thickness * 2, .035, thickness], [0, curbHeight - .0175, z], curbTop);
+    concreteBox(group, [PARK_SIZE.width - thickness * 2, bodyHeight, thickness], [0, bodyHeight / 2, z], curb, 'boundary-curb');
+    concreteBox(group, [PARK_SIZE.width - thickness * 2, .035, thickness], [0, curbHeight - .0175, z], curbTop);
   }
   const curbSeams: number[] = [];
   for (let x = -halfX + 2; x < halfX; x += 2) for (const z of [-halfZ + thickness + .001, halfZ - thickness - .001]) curbSeams.push(x, .01, z, x, curbHeight, z);
