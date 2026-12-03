@@ -1,7 +1,10 @@
 export type PropKind =
   | "ledge"
+  | "manualpad"
   | "rail"
+  | "flatbar"
   | "ramp"
+  | "bank"
   | "stairs"
   | "stairrail"
   | "bin"
@@ -18,8 +21,23 @@ export type ParkProp = {
 export type PropDimensions = { width: number; depth: number; height: number };
 export const PARK_SIZE = { width: 44, depth: 36 };
 export const PARK_CURB_WIDTH = 0.24;
-export const BOARD_FOOTPRINT = { halfWidth: 0.19, halfLength: 0.6 };
+// Street setup proportions measured against an 8.25 × 31.95-inch double kick.
+export const BOARD_FOOTPRINT = { halfWidth: 0.155, halfLength: 0.6 };
+export const SKATEBOARD = {
+  thickness: 0.016,
+  wheelRadius: 0.04,
+  wheelHalfWidth: 0.0185,
+  wheelX: 0.13,
+  mountZ: 0.308,
+  axleZ: 0.326,
+  truckHeight: 0.081,
+  hangerRadius: 0.019,
+};
+export const BOARD_CLEARANCE = SKATEBOARD.wheelRadius + SKATEBOARD.truckHeight;
+export const BOARD_PIVOT = BOARD_CLEARANCE + SKATEBOARD.thickness / 2;
 export const MAX_PROPS = 48;
+export const BANK_TOP_START = -1.2;
+export const BANK_TOP_END = 1.2;
 export const STAIR_STEPS = 6;
 export const STAIR_HEIGHT = 1.2;
 export const STAIR_RUN = 3.6;
@@ -29,11 +47,40 @@ export const RUNUP_END = 3.6;
 export const ACCESS_END = 6;
 export const STAIR_RAIL_MIN = -5.9;
 export const STAIR_RAIL_MAX = -1.4;
-export const BOARD_CONTACT = { truck: 0.053, deck: 0.2275 };
+export const ROUND_RAIL_RADIUS = 0.055;
+export const ROUND_RAIL_POST_RADIUS = 0.04;
+export const RAIL_POST_SPACING = 0.36;
+export const STAIR_RAIL_RADIUS = 0.045;
+export const STAIR_RAIL_POST_RADIUS = 0.032;
+export const STAIR_RAIL_POSTS = [
+  STAIR_RAIL_MIN + 0.3,
+  (STAIR_RAIL_MIN + STAIR_TOP) / 2,
+  STAIR_RAIL_MAX - 0.2,
+];
+export const FLAT_BAR_TUBE_HEIGHT = 0.105;
+export const FLAT_BAR_TUBE_DEPTH = 0.14;
+export const FLAT_BAR_POST_HALF = 0.045;
+export const BOARD_CONTACT = {
+  truck: SKATEBOARD.wheelRadius - SKATEBOARD.hangerRadius,
+  deck: BOARD_CLEARANCE,
+};
+export function deckKickHeight(localZ: number) {
+  const nose = localZ >= 0;
+  const fromBend = Math.max(0, Math.abs(localZ) - (nose ? 0.34 : 0.356));
+  const transition = 0.072;
+  const bend = Math.min(transition, fromBend);
+  return (
+    Math.tan(((nose ? 22 : 20) * Math.PI) / 180) *
+    (bend * bend / (2 * transition) + Math.max(0, fromBend - transition))
+  );
+}
 export const PROP_KINDS: PropKind[] = [
-  "ledge",
-  "rail",
   "ramp",
+  "bank",
+  "ledge",
+  "manualpad",
+  "rail",
+  "flatbar",
   "stairs",
   "stairrail",
   "bin",
@@ -41,8 +88,11 @@ export const PROP_KINDS: PropKind[] = [
 ];
 export const DIMENSIONS: Record<PropKind, PropDimensions> = {
   ledge: { width: 3.6, depth: 1.05, height: 0.55 },
+  manualpad: { width: 3.8, depth: 1.8, height: 0.28 },
   rail: { width: 3.8, depth: 0.16, height: 0.68 },
+  flatbar: { width: 4.6, depth: 0.30, height: 0.44 },
   ramp: { width: 2.8, depth: 3.2, height: 1.05 },
+  bank: { width: 4.6, depth: 7.2, height: 1.05 },
   stairs: { width: 4.2, depth: 12, height: 1.2 },
   stairrail: { width: 4.2, depth: 12, height: 2.1 },
   bin: { width: 0.85, depth: 0.85, height: 1.05 },
@@ -58,6 +108,9 @@ export const DEFAULT_PROPS: ParkProp[] = [
   { id: "stairrail-1", kind: "stairrail", x: 10, z: -7, rotation: Math.PI / 2 },
   { id: "ledge-2", kind: "ledge", x: -10, z: 8, rotation: Math.PI / 2 },
   { id: "rail-2", kind: "rail", x: 12, z: 8, rotation: -Math.PI / 4 },
+  { id: "flatbar-1", kind: "flatbar", x: 0, z: 9.8, rotation: 0 },
+  { id: "bank-1", kind: "bank", x: -12, z: -2, rotation: Math.PI / 2 },
+  { id: "manualpad-1", kind: "manualpad", x: -1.5, z: -4.6, rotation: 0 },
 ];
 export const newDefaultProps = () => DEFAULT_PROPS.map((prop) => ({ ...prop }));
 export function toLocal(prop: ParkProp, x: number, z: number) {
@@ -71,6 +124,35 @@ export function toWorld(prop: ParkProp, x: number, z: number) {
   const c = Math.cos(prop.rotation),
     s = Math.sin(prop.rotation);
   return { x: prop.x + c * x + s * z, z: prop.z - s * x + c * z };
+}
+export function railPracticeSpawn(prop: ParkProp, direction = 1) {
+  const { width, depth } = DIMENSIONS[prop.kind];
+  const ledge = prop.kind === "ledge" || prop.kind === "manualpad";
+  const approach = Math.PI / 2 + (ledge ? 0.075 : 0.155);
+  const extraRunUp = 0.52;
+  return {
+    ...toWorld(
+      prop,
+      -direction * (width / 2 + 3.6 + extraRunUp * Math.sin(approach)),
+      (ledge ? depth / 2 + 0.84 : 0.74) - extraRunUp * Math.cos(approach),
+    ),
+    heading: prop.rotation + direction * approach,
+  };
+}
+export function bankHeight(localZ: number) {
+  const { depth, height } = DIMENSIONS.bank;
+  const halfDepth = depth / 2;
+  const front = (localZ + halfDepth) / (BANK_TOP_START + halfDepth);
+  const rear = (halfDepth - localZ) / (halfDepth - BANK_TOP_END);
+  return height * Math.max(0, Math.min(1, front, rear));
+}
+export function bankGradient(localZ: number) {
+  const { depth, height } = DIMENSIONS.bank;
+  const halfDepth = depth / 2;
+  if (localZ < -halfDepth || localZ > halfDepth) return 0;
+  if (localZ < BANK_TOP_START) return height / (BANK_TOP_START + halfDepth);
+  if (localZ > BANK_TOP_END) return -height / (halfDepth - BANK_TOP_END);
+  return 0;
 }
 export function stairHeight(localZ: number) {
   if (localZ > RUNUP_END)
