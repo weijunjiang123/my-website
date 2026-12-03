@@ -724,6 +724,10 @@ export class SkateEngine {
     this.syncMovement();
     if (pressed) void this.audio.unlock();
   }
+  releasePointer(pointerId: number) {
+    for (const pointers of this.touchKeys.values()) pointers.delete(pointerId);
+    this.syncMovement();
+  }
   jump(trick: "ollie" | "kickflip" | "heelflip" = "ollie") {
     if (this.mode !== "play") return;
     this.simulation.jump(trick);

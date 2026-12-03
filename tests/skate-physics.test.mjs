@@ -19,24 +19,38 @@ const typesUrl = moduleUrl(
     ),
   ),
 );
-const contactsUrl = moduleUrl(
-  transpile(
-    await readFile(
-      new URL(
-        "../src/components/playground/skate/contacts.ts",
-        import.meta.url,
-      ),
-      "utf8",
-    ),
-  )
-    .replace(
-      /['"]@dimforge\/rapier3d-compat['"]/g,
-      JSON.stringify(import.meta.resolve("@dimforge/rapier3d-compat")),
-    )
-    .replace(/['"]\.\/types['"]/g, JSON.stringify(typesUrl)),
+const fallbackUrl = moduleUrl(
+  transpile(await readFile(
+    new URL("../src/components/playground/skate/contacts-fallback.ts", import.meta.url),
+    "utf8",
+  )).replace(/['"]\.\/types['"]/g, JSON.stringify(typesUrl)),
 );
+const contactSource = transpile(await readFile(
+  new URL("../src/components/playground/skate/contacts.ts", import.meta.url),
+  "utf8",
+))
+  .replace(/['"]\.\/types['"]/g, JSON.stringify(typesUrl))
+  .replace(/['"]\.\/contacts-fallback['"]/g, JSON.stringify(fallbackUrl));
+const contactsModule = (rapierUrl) => moduleUrl(
+  contactSource.replace(/['"]@dimforge\/rapier3d-compat['"]/g, JSON.stringify(rapierUrl)),
+);
+const contactsUrl = contactsModule(import.meta.resolve("@dimforge/rapier3d-compat"));
 const { prepareSkatePhysics } = await import(contactsUrl);
 await prepareSkatePhysics();
+test("touch physics starts with local collision when WebAssembly is unavailable", async () => {
+  const broken = moduleUrl('throw new Error("WASM unavailable")');
+  const { prepareSkatePhysics, sweepProp, makeRailBeam, sweepRailBeam } =
+    await import(contactsModule(broken));
+  await prepareSkatePhysics(true);
+  assert.ok(sweepProp(
+    { x: 0, z: -2 }, { x: 0, z: 2 }, 0, 0.155, 0.6,
+    { x: 0, minZ: -0.4, maxZ: 0.4, halfWidth: 1 },
+  ));
+  const beam = makeRailBeam("x", -2, 2, 0.44, 0.44, 0.07, 0.105);
+  const pose = { heading: 0, pitch: 0, roll: 0, flipAngle: 0 };
+  assert.equal(sweepRailBeam(beam, { x: 0, y: 0, z: -1 }, { x: 0, y: 0, z: 1 }, pose), null);
+  assert.ok(sweepRailBeam(beam, { x: 0, y: 0.3, z: -1 }, { x: 0, y: 0.3, z: 1 }, pose)?.normal.z < 0);
+});
 const source = await readFile(
   new URL("../src/components/playground/skate/physics.ts", import.meta.url),
   "utf8",
