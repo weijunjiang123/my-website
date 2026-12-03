@@ -1,5 +1,6 @@
 import type { Rotation, Shape, Vector } from "@dimforge/rapier3d-compat";
 import { BOARD_FOOTPRINT, BOARD_PIVOT, SKATEBOARD, deckKickHeight } from "./types";
+import { fallbackBeam, fallbackProp } from "./contacts-fallback";
 
 type Rapier = typeof import("@dimforge/rapier3d-compat");
 type PlaneVector = { x: number; z: number };
@@ -23,19 +24,33 @@ export type RailBeam = {
   solid?: BeamShape;
 };
 
-let rapier: Rapier;
+let rapier: Rapier | undefined;
 let initialising: Promise<void> | undefined;
 
-export function prepareSkatePhysics() {
-  return (initialising ??= import("@dimforge/rapier3d-compat")
-    .then(async (module) => {
+export function prepareSkatePhysics(touch = false) {
+  return (initialising ??= (async () => {
+    let cancelTimeout: (() => void) | undefined;
+    const load = import("@dimforge/rapier3d-compat").then(async module => {
       await module.init();
-      rapier = module;
-    })
-    .catch((error: unknown) => {
-      initialising = undefined;
-      throw error;
-    }));
+      return module;
+    });
+    try {
+      rapier = touch ? await Promise.race([
+        load,
+        new Promise<undefined>(resolve => {
+          const timer = setTimeout(resolve, 2400);
+          cancelTimeout = () => clearTimeout(timer);
+        }),
+      ]) : await load;
+    } catch (error) {
+      if (!touch) {
+        initialising = undefined;
+        throw error;
+      }
+    } finally {
+      cancelTimeout?.();
+    }
+  })());
 }
 
 const contactSkin = 0.0018;
@@ -61,6 +76,7 @@ export function sweepProp(
     radius?: number;
   },
 ): ContactHit | null {
+  if (!rapier) return fallbackProp(start, movement, angle, halfWidth, halfLength, obstacle);
   const halfDepth = (obstacle.maxZ - obstacle.minZ) / 2;
   const center = { x: obstacle.x, y: 0, z: obstacle.minZ + halfDepth };
   const reach = Math.hypot(halfWidth, halfLength);
@@ -136,7 +152,7 @@ export function makeRailBeam(
   return { axis, min, max, minTop, maxTop, radius, height };
 }
 
-function createBeamShape(beam: RailBeam): BeamShape {
+function createBeamShape(beam: RailBeam, rapier: Rapier): BeamShape {
   const { axis, min, max, minTop, maxTop, radius, height } = beam;
   if (height !== undefined && minTop === maxTop) {
     const halfLength = (max - min) / 2;
@@ -173,7 +189,7 @@ function createBeamShape(beam: RailBeam): BeamShape {
 }
 
 let boardSolid: Shape;
-function createBoardShape(): Shape {
+function createBoardShape(rapier: Rapier): Shape {
   const shapes: Shape[] = [];
   const positions: Vector[] = [];
   const rotations: Rotation[] = [];
@@ -254,6 +270,7 @@ export function sweepRailBeam(
   end: Vector,
   { heading, pitch, roll, flipAngle }: BoardPose,
 ): BeamHit | null {
+  if (!rapier) return fallbackBeam(beam, start, end, { heading, pitch, roll, flipAngle });
   const shortAxis = beam.axis === "x" ? "z" : "x";
   const reach = boardReach + contactSkin;
   if (
@@ -288,8 +305,8 @@ export function sweepRailBeam(
       Math.max(beam.minTop, beam.maxTop) + contactSkin
   ) return null;
 
-  const solid = (beam.solid ??= createBeamShape(beam));
-  const board = (boardSolid ??= createBoardShape());
+  const solid = (beam.solid ??= createBeamShape(beam, rapier));
+  const board = (boardSolid ??= createBoardShape(rapier));
   const rotation = boardRotation(heading, pitch, boardRoll);
   const contact = solid.shape.contactShape(
     solid.center, fixedRotation, board, center, rotation, contactSkin + 0.0005,
