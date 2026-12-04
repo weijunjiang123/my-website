@@ -12,9 +12,10 @@ interface Props {
   description: string;
   lang?: 'en' | 'zh';
   englishPath?: string;
+  viewportFit?: 'cover';
 }
 
-const { title, description, lang = 'en', englishPath = '/' } = Astro.props;
+const { title, description, lang = 'en', englishPath = '/', viewportFit } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const englishUrl = new URL(englishPath, Astro.site);
 const chineseUrl = new URL(`/zh${englishPath}`, Astro.site);
@@ -24,7 +25,7 @@ const chineseUrl = new URL(`/zh${englishPath}`, Astro.site);
 <html lang={lang === 'zh' ? 'zh-CN' : 'en'}>
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width" />
+    <meta name="viewport" content={viewportFit ? `width=device-width, initial-scale=1, viewport-fit=${viewportFit}` : 'width=device-width'} />
     <meta name="theme-color" content="#f7f7f5" />
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />

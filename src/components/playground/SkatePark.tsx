@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import {
   ArrowUpRight,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
-  ArrowUp,
   CornerUpLeft,
+  Maximize,
+  Minimize,
   RotateCcw,
   RotateCw,
   Trash2,
@@ -15,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import type { SkateEngine, Telemetry } from "./skate/engine";
-import type { SimulationInput } from "./skate/physics";
+import type { SimulationInput, Trick } from "./skate/physics";
 import {
   newDefaultProps,
   PROP_KINDS,
@@ -38,13 +39,21 @@ const EMPTY: Telemetry = {
   grinding: false,
 };
 type Locale = "en" | "zh";
+type TouchAction = keyof SimulationInput | Trick;
+type TouchPress = {
+  pad: Element;
+  button: HTMLButtonElement | null;
+  trickUsed: boolean;
+};
 
 export default function SkatePark({ lang }: { lang: Locale }) {
   const t = skateCopy[lang];
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<SkateEngine | null>(null);
   const touchControls = useRef<HTMLDivElement>(null);
+  const presses = useRef(new Map<number, TouchPress>());
   const [mode, setMode] = useState<ParkMode>("build");
+  const [immersive, setImmersive] = useState(false);
   const [theme, setTheme] = useState<ParkTheme>("plaza");
   const [props, setProps] = useState<ParkProp[]>(newDefaultProps);
   const [selected, setSelected] = useState<string | null>("table-1");
@@ -64,14 +73,29 @@ export default function SkatePark({ lang }: { lang: Locale }) {
   const [helpOpen, setHelpOpen] = useState(false);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const releaseTouch = useCallback((pointerId: number) => {
+    const active = presses.current;
+    const button = active.get(pointerId)?.button;
+    active.delete(pointerId);
+    if (button && !Array.from(active.values()).some(press => press.button === button))
+      delete button.dataset.held;
+    engine.current?.releasePointer(pointerId);
+  }, []);
+
+  const clearTouches = useCallback(() => {
+    for (const pointerId of presses.current.keys()) releaseTouch(pointerId);
+  }, [releaseTouch]);
+
   useEffect(() => {
     let stopped = false;
-    const touchScreen = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+    const touchScreen = window.matchMedia("(any-pointer: coarse)").matches;
     setTouch(touchScreen);
-    const releaseTouch = (event: globalThis.PointerEvent) =>
-      engine.current?.releasePointer(event.pointerId);
-    window.addEventListener("pointerup", releaseTouch);
-    window.addEventListener("pointercancel", releaseTouch);
+    const endPointer = (event: globalThis.PointerEvent) => releaseTouch(event.pointerId);
+    const onVisibility = () => { if (document.hidden) clearTouches(); };
+    window.addEventListener("pointerup", endPointer);
+    window.addEventListener("pointercancel", endPointer);
+    window.addEventListener("blur", clearTouches);
+    document.addEventListener("visibilitychange", onVisibility);
     const initialise = async () => {
       try {
         const { SkateEngine, prepareSkatePhysics } =
@@ -115,13 +139,16 @@ export default function SkatePark({ lang }: { lang: Locale }) {
     void initialise();
     return () => {
       stopped = true;
+      clearTouches();
       engine.current?.destroy();
       engine.current = null;
-      window.removeEventListener("pointerup", releaseTouch);
-      window.removeEventListener("pointercancel", releaseTouch);
+      window.removeEventListener("pointerup", endPointer);
+      window.removeEventListener("pointercancel", endPointer);
+      window.removeEventListener("blur", clearTouches);
+      document.removeEventListener("visibilitychange", onVisibility);
       if (noticeTimer.current) clearTimeout(noticeTimer.current);
     };
-  }, [t.full, t.placed, t.restored]);
+  }, [clearTouches, releaseTouch, t.full, t.placed, t.restored]);
 
   useEffect(() => {
     const controls = touchControls.current;
@@ -140,49 +167,76 @@ export default function SkatePark({ lang }: { lang: Locale }) {
   function switchMode() {
     if (!ready || !physicsReady) return;
     const next = mode === "build" ? "play" : "build";
+    clearTouches();
     engine.current?.setMode(next);
     setMode(next);
+    if (next === "build") setImmersive(false);
     setHasFocus(true);
     setNotice("");
     setHelpOpen(false);
+  }
+  function toggleImmersive() {
+    if (!ready || !physicsReady) return;
+    clearTouches();
+    if (mode === "build") switchMode();
+    setHelpOpen(false);
+    setImmersive(!immersive);
+    canvas.current?.focus({ preventScroll: true });
   }
   function choose(kind: PropKind) {
     engine.current?.setPlacement(placement === kind ? null : kind);
     canvas.current?.focus({ preventScroll: true });
   }
-  function touchJump(trick: "ollie" | "kickflip" | "heelflip" = "ollie") {
+  function touchJump(trick: Trick) {
     engine.current?.jump(trick);
     canvas.current?.focus({ preventScroll: true });
   }
-  function pressControl(
-    event: PointerEvent<HTMLButtonElement>,
-    control: keyof SimulationInput,
-    value: boolean,
-  ) {
+  function updateTouch(pointerId: number, target: Element | null) {
+    const press = presses.current.get(pointerId);
+    if (!press) return;
+    const candidate = target?.closest<HTMLButtonElement>("button[data-control]");
+    const button = candidate && press.pad.contains(candidate) ? candidate : null;
+    if (press.button === button) return;
+    releaseTouch(pointerId);
+    press.button = button;
+    presses.current.set(pointerId, press);
+    if (!button) return;
+    button.dataset.held = "";
+    const action = button.dataset.control as TouchAction;
+    if (action === "ollie" || action === "kickflip" || action === "heelflip") {
+      if (!press.trickUsed) touchJump(action);
+      press.trickUsed = true;
+    } else engine.current?.setControl(action, true, pointerId);
+  }
+
+  function startTouch(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || !(event.target instanceof Element)) return;
+    const pad = event.target.closest("[data-pad]");
+    if (!pad || !event.target.closest("button[data-control]")) return;
     event.preventDefault();
-    if (value) {
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
-        // Window release handlers cover a pointer Safari could not capture.
-      }
+    presses.current.set(event.pointerId, { pad, button: null, trickUsed: false });
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Window release handlers cover a pointer Safari could not capture.
     }
-    engine.current?.setControl(control, value, event.pointerId);
+    updateTouch(event.pointerId, event.target);
   }
   const activeProp = props.find((prop) => prop.id === selected);
   const preparingTouch = touch && ready && !physicsReady && !error;
 
   return (
     <div
-      className={`skate-app is-${mode}`}
+      className={`skate-app is-${mode}${immersive ? " is-immersive" : ""}`}
       data-mode={mode}
       data-prop-count={props.length}
       data-theme={theme}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && helpOpen) {
+        if (event.key !== "Escape") return;
+        if (helpOpen) {
           setHelpOpen(false);
           canvas.current?.focus({ preventScroll: true });
-        }
+        } else if (immersive) toggleImmersive();
       }}
     >
       <div className="skate-toolbar">
@@ -395,6 +449,25 @@ export default function SkatePark({ lang }: { lang: Locale }) {
               )}
             </div>
           )}
+          {immersive && (
+            <div className="skate-immersive-actions">
+              <button
+                type="button"
+                aria-label={t.respawn}
+                onClick={() => {
+                  clearTouches();
+                  engine.current?.resetBoard();
+                }}
+              >
+                <RotateCcw size={18} aria-hidden="true" />
+              </button>
+              <button type="button" aria-label={t.exitImmersive} aria-keyshortcuts="Escape" onClick={toggleImmersive}>
+                <Minimize size={17} aria-hidden="true" />
+                <span>{t.exitImmersive}</span>
+                {!touch && <kbd aria-hidden="true">Esc</kbd>}
+              </button>
+            </div>
+          )}
           {mode === "play" && !hasFocus && (
             <button
               type="button"
@@ -436,14 +509,19 @@ export default function SkatePark({ lang }: { lang: Locale }) {
             className="skate-touch-controls"
             role="group"
             onContextMenu={(event) => event.preventDefault()}
+            onPointerDown={startTouch}
+            onPointerMove={(event) => {
+              if (presses.current.has(event.pointerId))
+                updateTouch(event.pointerId, document.elementFromPoint(event.clientX, event.clientY));
+            }}
+            onLostPointerCapture={(event) => releaseTouch(event.pointerId)}
             aria-label={
               lang === "zh" ? "触屏滑板操作" : "Touch skate controls"
             }
           >
-            <div className="skate-dpad">
+            <div className="skate-dpad" data-pad>
               {(
                 [
-                  ["forward", t.forward, ArrowUp],
                   ["left", t.left, ArrowLeft],
                   ["backward", t.backward, ArrowDown],
                   ["right", t.right, ArrowRight],
@@ -452,39 +530,24 @@ export default function SkatePark({ lang }: { lang: Locale }) {
                 <button
                   type="button"
                   key={key}
-                  className={`direction-${key}`}
                   aria-label={label}
-                  onPointerDown={(event) => pressControl(event, key, true)}
-                  onPointerUp={(event) => pressControl(event, key, false)}
-                  onPointerCancel={(event) => pressControl(event, key, false)}
-                  onLostPointerCapture={(event) =>
-                    engine.current?.setControl(key, false, event.pointerId)
-                  }
+                  data-control={key}
                 >
                   <Icon size={20} />
                 </button>
               ))}
             </div>
-            <div className="skate-touch-tricks">
+            <div className="skate-touch-tricks" data-pad>
               <button
                 type="button"
                 className="skate-touch-push"
-                aria-label={t.forward}
-                onPointerDown={(event) => pressControl(event, "forward", true)}
-                onPointerUp={(event) => pressControl(event, "forward", false)}
-                onPointerCancel={(event) => pressControl(event, "forward", false)}
-                onLostPointerCapture={(event) =>
-                  engine.current?.setControl("forward", false, event.pointerId)
-                }
+                data-control="forward"
               >
                 {t.push}
               </button>
               <button
                 type="button"
-                onPointerDown={(event) => {
-                  event.preventDefault();
-                  touchJump("kickflip");
-                }}
+                data-control="kickflip"
                 onClick={(event) => {
                   if (event.detail === 0) touchJump("kickflip");
                 }}
@@ -493,10 +556,7 @@ export default function SkatePark({ lang }: { lang: Locale }) {
               </button>
               <button
                 type="button"
-                onPointerDown={(event) => {
-                  event.preventDefault();
-                  touchJump("heelflip");
-                }}
+                data-control="heelflip"
                 onClick={(event) => {
                   if (event.detail === 0) touchJump("heelflip");
                 }}
@@ -506,12 +566,9 @@ export default function SkatePark({ lang }: { lang: Locale }) {
               <button
                 type="button"
                 className="skate-touch-jump"
-                onPointerDown={(event) => {
-                  event.preventDefault();
-                  touchJump();
-                }}
+                data-control="ollie"
                 onClick={(event) => {
-                  if (event.detail === 0) touchJump();
+                  if (event.detail === 0) touchJump("ollie");
                 }}
               >
                 {t.jump}
@@ -545,7 +602,10 @@ export default function SkatePark({ lang }: { lang: Locale }) {
               </span>
               <button
                 type="button"
-                onClick={() => engine.current?.resetBoard()}
+                onClick={() => {
+                  clearTouches();
+                  engine.current?.resetBoard();
+                }}
               >
                 <kbd>R</kbd> {t.respawn}
               </button>
@@ -553,6 +613,15 @@ export default function SkatePark({ lang }: { lang: Locale }) {
           )}
         </div>
         <div className="skate-footer-actions">
+          <button
+            type="button"
+            className="skate-immersive-toggle"
+            disabled={!ready || !physicsReady}
+            onClick={toggleImmersive}
+          >
+            <Maximize size={15} aria-hidden="true" />
+            {t.immersive}
+          </button>
           {mode === "play" && (
             <button
               type="button"

@@ -152,6 +152,11 @@ const deckClearance = (z: number) => BOARD_CONTACT.deck + deckKickHeight(z);
 const grindName = ({ label, side }: GrindState) =>
   side ? `${side} ${label}` : label;
 const FLOOR: Surface = { height: 0, gradientX: 0, gradientZ: 0, propId: null };
+const DECK_CONTACTS = [-1, -0.84, -0.67, -0.42, 0, 0.42, 0.67, 0.84, 1].flatMap(fraction => {
+  const z = fraction * BOARD_FOOTPRINT.halfLength;
+  const width = deckHalfWidth(z);
+  return [-width, 0, width].map(x => ({ x, y: deckClearance(z), z }));
+});
 function localHeight(prop: ParkProp, z: number) {
   if (isStairs(prop)) return stairHeight(z);
   const size = DIMENSIONS[prop.kind];
@@ -405,6 +410,7 @@ function initialState(): SkateState {
 export class SkateSimulation {
   readonly state: SkateState = initialState();
   private props: ParkProp[] = [];
+  private inclines: { prop: ParkProp; radius: number }[] = [];
   private walls: { prop: ParkProp; parts: WallPart[]; radius: number }[] = [];
   private rails: { prop: ParkProp; solids: RailBeam[]; supportCount: number; reach: number }[] = [];
   private slidePaths: { prop: ParkProp; path: RailPath }[] = [];
@@ -453,6 +459,9 @@ export class SkateSimulation {
         ? [{ prop, parts, radius: Math.hypot(width, depth) / 2 }]
         : [];
     });
+    this.inclines = this.walls.filter(({ prop }) =>
+      prop.kind === "ramp" || prop.kind === "bank" || isStairs(prop),
+    );
     this.slidePaths = this.props.flatMap((prop) =>
       pathsFor(prop).map((path) => ({ prop, path })),
     );
@@ -681,6 +690,65 @@ export class SkateSimulation {
           (prop.kind !== "table" || candidate.height <= tableCeiling)) surface = candidate;
     }
     return surface;
+  }
+
+  private rideIncline(surface: Surface) {
+    const state = this.state;
+    const reach = Math.hypot(BOARD_FOOTPRINT.halfWidth, BOARD_FOOTPRINT.halfLength);
+    for (const { prop, radius } of this.inclines) {
+      if (surface.propId !== null && surface.propId !== prop.id) continue;
+      const { width, depth, height } = DIMENSIONS[prop.kind];
+      if (Math.abs(state.x - prop.x) > radius + reach ||
+          Math.abs(state.z - prop.z) > radius + reach) continue;
+      const local = toLocal(prop, state.x, state.z);
+      if (Math.abs(local.x) > width / 2 + EPSILON) continue;
+      const ownsSurface = surface.propId === prop.id;
+      if (isStairs(prop)) {
+        // Only the continuous rear bank and its run-up are rideable inclines.
+        if (ownsSurface
+          ? local.z < STAIR_RUNUP_END - reach
+          : local.z < STAIR_ACCESS_END || local.z > STAIR_ACCESS_END + reach) continue;
+      } else if (ownsSurface) {
+        if (Math.abs(local.z) > depth / 2 + EPSILON) continue;
+      } else {
+        // Anticipate a low toe with the leading wheels, never the vertical lip.
+        const toeDistance = prop.kind === "bank" ? Math.abs(local.z) - depth / 2 : -local.z - depth / 2;
+        if (toeDistance < -EPSILON || toeDistance > reach) continue;
+      }
+
+      const heightAt = (z: number) => prop.kind === "ramp"
+        ? Math.max(0, (z / depth + 0.5) * height)
+        : localHeight(prop, z);
+      const angle = state.heading - prop.rotation;
+      const across = Math.sin(angle) * WHEEL_X;
+      const along = Math.cos(angle) * TRUCK_Z;
+      const frontLeft = heightAt(local.z + along + across);
+      const frontRight = heightAt(local.z + along - across);
+      const rearLeft = heightAt(local.z - along + across);
+      const rearRight = heightAt(local.z - along - across);
+      const forwardGrade = (frontLeft + frontRight - rearLeft - rearRight) / (4 * TRUCK_Z);
+      const rightGrade = (frontRight + rearRight - frontLeft - rearLeft) / (4 * WHEEL_X);
+      const pitch = -Math.atan(forwardGrade);
+      const roll = Math.atan(rightGrade * Math.cos(pitch));
+      const forward = rotatedContact(angle, pitch, roll, 0, 1);
+      const right = rotatedContact(angle, pitch, roll, 0, 0, 1);
+      const up = rotatedContact(angle, pitch, roll, 1, 0);
+      const supportAt = (x: number, y: number, z: number) =>
+        heightAt(local.z + right.z * x + up.z * y + forward.z * z) -
+        (right.y * x + up.y * y + forward.y * z);
+      // The wheels set the pose first. At a grade break the deck can touch
+      // before all four wheels settle, so include the kicks and shoulders.
+      let support = 0;
+      for (const x of [-WHEEL_X, WHEEL_X]) for (const z of [-TRUCK_Z, TRUCK_Z])
+        support = Math.max(support, supportAt(x, 0, z));
+      for (const { x, y, z } of DECK_CONTACTS)
+        support = Math.max(support, supportAt(x, y, z));
+      state.y = support;
+      state.pitch = pitch;
+      state.roll = roll;
+      return true;
+    }
+    return false;
   }
 
   private ensureFlight() {
@@ -933,7 +1001,7 @@ export class SkateSimulation {
         this.settleLanding();
       }
     }
-    if (!state.grind && state.grounded) {
+    if (!state.grind && state.grounded && !this.rideIncline(surface)) {
       const forwardSlope =
         surface.gradientX * Math.sin(state.heading) +
         surface.gradientZ * Math.cos(state.heading);
@@ -1117,6 +1185,11 @@ export class SkateSimulation {
           this.canSlideOverEdge(prop, position.x + remaining.x, position.z + remaining.z))
           continue;
         const boardAngle = state.heading - prop.rotation;
+        // At a crest the wheel-supported root can sit below the deck height.
+        // Use the underlying surface for side sweeps while already riding it.
+        const collisionHeight = state.grounded && support.propId === prop.id
+          ? Math.max(state.y, support.height)
+          : state.y;
         const climbingRearBank =
           state.grounded &&
           isStairs(prop) &&
@@ -1148,11 +1221,11 @@ export class SkateSimulation {
             // The deck can overhang the shoulder while its wheels climb the
             // toe or roll off a surface that is already supporting the board.
             if (state.grounded && (onBank || enteringToe)) continue;
-            const fraction = clamp((state.y + 0.04) / part.height, 0, 1);
+            const fraction = clamp((collisionHeight + 0.04) / part.height, 0, 1);
             if (front) minZ += (maxZ - minZ) * fraction;
             else maxZ -= (maxZ - minZ) * fraction;
           }
-          if (state.y >= part.height - clearance || maxZ - minZ < clearance)
+          if (collisionHeight >= part.height - clearance || maxZ - minZ < clearance)
             continue;
           const candidate = sweepProp(
             local,

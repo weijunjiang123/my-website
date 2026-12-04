@@ -9,6 +9,7 @@ import {
   disposeObject,
 } from "./models";
 import { SkateSimulation, type SimulationInput } from "./physics";
+import { createPlazaSky, PLAZA_HORIZON, PLAZA_SUN } from "./plaza";
 import { SkateAudio } from "./audio";
 import { createThumbnails } from "./thumbnails";
 import {
@@ -58,13 +59,13 @@ const clone = (props: ParkProp[]) => props.map((prop) => ({ ...prop }));
 const CAMERA_CLEARANCE_SAMPLES = [0.32, 0.56, 0.8, 1];
 const lighting = {
   plaza: {
-    fog: 0xc8cac6,
-    sun: 0xffe7cc,
-    position: [-23, 24, 14],
-    fill: 0xc3dcff,
-    direct: 3.15,
-    ambient: 1.2,
-    exposure: 0.89,
+    fog: PLAZA_HORIZON,
+    sun: 0xffefd8,
+    position: PLAZA_SUN,
+    fill: 0xd7e8ff,
+    direct: 4.05,
+    ambient: 1.06,
+    exposure: 1.04,
   },
   warehouse: {
     fog: 0xb3b8bc,
@@ -155,7 +156,8 @@ export class SkateEngine {
   private telemetryTime = 0;
   private nextId = 1;
   private destroyed = false;
-  private environmentMap: THREE.WebGLRenderTarget;
+  private plazaSky: THREE.DataTexture | null = null;
+  private environmentMaps = new Map<"plaza" | "room", THREE.WebGLRenderTarget>();
   private occluders: THREE.Mesh[] = [];
   private occlusionMaterials = new Map<
     THREE.Material,
@@ -200,13 +202,6 @@ export class SkateEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const room = new RoomEnvironment();
-    this.environmentMap = pmrem.fromScene(room, 0.04);
-    this.scene.environment = this.environmentMap.texture;
-    this.scene.environmentIntensity = 0.45;
-    room.dispose();
-    pmrem.dispose();
     this.scene.fog = new THREE.Fog(0xc8cac6, 42, 86);
     const sun = this.sun;
     sun.castShadow = true;
@@ -372,8 +367,8 @@ export class SkateEngine {
       ? Math.max(0, 1 - this.camera.aspect) * 100
       : 0;
     const fog = this.scene.fog as THREE.Fog;
-    fog.near = 42 + portraitFogOffset;
-    fog.far = 86 + portraitFogOffset;
+    fog.near = (this.theme === "plaza" ? 45 : 42) + portraitFogOffset;
+    fog.far = (this.theme === "plaza" ? 104 : 86) + portraitFogOffset;
   }
 
   private resize = () => {
@@ -610,20 +605,42 @@ export class SkateEngine {
     this.scene.add(this.environment);
     this.collectOccluders();
     this.applyLighting();
+    this.updateProjection();
   }
 
   private applyLighting() {
     const theme = this.theme;
     const preset = lighting[theme];
+    const plaza = theme === "plaza";
+    const mapKind = plaza ? "plaza" : "room";
+    if (plaza) this.plazaSky ??= createPlazaSky();
+    let environmentMap = this.environmentMaps.get(mapKind);
+    if (!environmentMap) {
+      const generator = new THREE.PMREMGenerator(this.renderer);
+      if (plaza && this.plazaSky) {
+        environmentMap = generator.fromEquirectangular(this.plazaSky);
+      } else {
+        const room = new RoomEnvironment();
+        environmentMap = generator.fromScene(room, 0.04);
+        room.dispose();
+      }
+      generator.dispose();
+      this.environmentMaps.set(mapKind, environmentMap);
+    }
+    this.scene.environment = environmentMap.texture;
+    this.scene.environmentIntensity = plaza ? 0.68 : 0.45;
     this.renderer.toneMappingExposure = preset.exposure;
     this.sun.color.set(preset.sun);
     const [x, y, z] = preset.position;
     this.sun.position.set(x, y, z);
     this.sun.intensity = preset.direct;
+    this.sun.shadow.radius = plaza ? 2.15 : 2;
+    this.sun.shadow.normalBias = plaza ? 0.018 : 0.03;
     this.skylight.color.set(preset.fill);
+    this.skylight.groundColor.set(plaza ? 0xb6aa97 : 0x87796b);
     this.skylight.intensity = preset.ambient;
     (this.scene.fog as THREE.Fog).color.set(preset.fog);
-    this.scene.background = new THREE.Color(preset.fog);
+    this.scene.background = plaza ? this.plazaSky : new THREE.Color(preset.fog);
   }
 
   setMode(mode: ParkMode) {
@@ -953,8 +970,9 @@ export class SkateEngine {
       this.lastGrinding = state.grind?.propId ?? null;
       const narrow = this.camera.aspect < 1;
       const pace = Math.min(Math.abs(state.speed) / 7.5, 1);
-      const side = narrow ? 1.62 : 3.3;
-      const followDistance = (narrow ? 5.2 : 4.6) + 0.7 * pace;
+      const plaza = this.theme === "plaza";
+      const side = narrow ? 1.62 : plaza ? 3 : 3.3;
+      const followDistance = (narrow ? 5.2 : plaza ? 4.2 : 4.6) + 0.7 * pace;
       const turn = state.travelHeading - this.followHeading;
       const headingDelta = Math.atan2(Math.sin(turn), Math.cos(turn));
       this.followHeading = firstFrame
@@ -970,7 +988,7 @@ export class SkateEngine {
         z = Math.cos(this.followHeading);
       this.camera.position.set(
         this.followCenter.x - x * followDistance - z * side,
-        this.followCenter.y + (narrow ? 2.8 : 2.3) + 0.16 * pace,
+        this.followCenter.y + (narrow ? 2.8 : plaza ? 2.12 : 2.3) + 0.16 * pace,
         this.followCenter.z - z * followDistance + x * side,
       );
       const lookAhead = 0.8 + (narrow ? 0.9 : 1.45) * pace;
@@ -1016,7 +1034,8 @@ export class SkateEngine {
     );
     shadow.rotateZ(-state.heading);
     shadow.scale.setScalar(1 + Math.max(0, proximity) * 0.5);
-    shadow.material.opacity = 0.48 * Math.exp(-Math.max(0, proximity) * 1.75);
+    const contactOpacity = this.theme === "plaza" ? 0.38 : 0.48;
+    shadow.material.opacity = contactOpacity * Math.exp(-Math.max(0, proximity) * 1.75);
     // A 180 can reverse the signed board speed without reversing freely spinning wheels.
     this.wheelSpeed = firstFrame
       ? state.speed
@@ -1074,7 +1093,8 @@ export class SkateEngine {
     window.removeEventListener("keyup", this.keyUp);
     window.removeEventListener("blur", this.blur);
     document.removeEventListener("visibilitychange", this.visibility);
-    this.environmentMap.dispose();
+    this.plazaSky?.dispose();
+    this.environmentMaps.forEach(map => map.dispose());
     disposeObject(this.scene);
     this.renderer.dispose();
     this.renderer.forceContextLoss();
