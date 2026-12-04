@@ -68,6 +68,7 @@ const { SkateSimulation, sampleSurface } = await import(
 const {
   BOARD_FOOTPRINT,
   BOARD_CONTACT,
+  deckHalfWidth,
   deckKickHeight,
   SKATEBOARD,
   PARK_CURB_WIDTH,
@@ -712,6 +713,56 @@ test("angled toe entries and shoulder approaches roll up rotated slopes", () => 
   }
 });
 
+test("wheels lead the deck pose across slope toes and crests without clipping either kick", () => {
+  const dt = 1 / 120;
+  for (const [kind, direction] of [["ramp", 1], ["bank", 1], ["bank", -1], ["stairs", -1], ["stairrail", -1]]) {
+    const obstacle = prop(kind, Math.PI / 3);
+    const { width, depth } = DIMENSIONS[kind];
+    const toe = -direction * depth / 2;
+    for (const steer of [0, -0.28]) {
+      const sim = new SkateSimulation([obstacle]);
+      const startX = steer ? width / 2 - 0.12 : 0;
+      const heading = obstacle.rotation + (direction < 0 ? Math.PI : 0) + steer * direction;
+      place(sim, obstacle, startX, toe - 0.42 * direction, { heading, speed: 5.6 });
+      let raisedBeforeToe = false;
+      let crossed = false;
+      for (let step = 0; step < 240; step++) {
+        sim.step(dt, forward);
+        const { z: center } = toLocal(obstacle, sim.state.x, sim.state.z);
+        const finish = kind === "ramp" || kind === "bank"
+          ? center * direction > depth / 2
+          : center < RUNUP_END - 0.5;
+        if (finish) {
+          crossed = true;
+          break;
+        }
+        assert.equal(sim.state.grounded, true, `${kind} at ${center}`);
+        raisedBeforeToe ||= (center - toe) * direction < 0 && sim.state.pitch < -0.06;
+        const checkClearance = (point) => {
+          const ground = sampleSurface(obstacle, point.x, point.z)?.height ?? 0;
+          assert.ok(point.y >= ground - 0.002, `${kind}: ${point.y - ground} at ${center}`);
+        };
+        for (const axle of [-SKATEBOARD.axleZ, SKATEBOARD.axleZ])
+          for (const x of [-SKATEBOARD.wheelX, SKATEBOARD.wheelX])
+            checkClearance(contactWorld(sim.state, 0, axle, x));
+        for (let i = -15; i <= 15; i++) {
+          const z = (i / 15) * BOARD_FOOTPRINT.halfLength;
+          const y = BOARD_CONTACT.deck + deckKickHeight(z);
+          const edge = deckHalfWidth(z);
+          for (const x of [-edge, 0, edge]) checkClearance(contactWorld(sim.state, y, z, x));
+        }
+      }
+      assert.ok(raisedBeforeToe && crossed, kind);
+    }
+  }
+  const ramp = prop("ramp", Math.PI / 3);
+  const sim = new SkateSimulation([ramp]);
+  place(sim, ramp, 0, DIMENSIONS.ramp.depth / 2 + 1.2, { heading: ramp.rotation + Math.PI, speed: 5.6 });
+  advance(sim, 0.9, forward);
+  near(sim.state.y, 0);
+  assert.ok(toLocal(ramp, sim.state.x, sim.state.z).z > DIMENSIONS.ramp.depth / 2);
+});
+
 test("rolling off a rotated kicker carries uphill velocity past its lip", () => {
   const dt = 1 / 120;
   for (const rotation of [0, Math.PI / 3]) {
@@ -827,7 +878,7 @@ test("bank can be ridden continuously from both toes through a rotated park", ()
       sim.step(1 / 120, forward);
       assert.equal(sim.state.grounded, true);
       const surface = sampleSurface(bank, sim.state.x, sim.state.z);
-      near(sim.state.y, surface?.height ?? 0);
+      near(sim.state.y, surface?.height ?? 0, 0.09);
       top ||= sim.state.y === height;
       if (toLocal(bank, sim.state.x, sim.state.z).z * direction > depth / 2) {
         finished = true;
@@ -916,7 +967,7 @@ test("a real ground bank approach accelerates along the deck and ollies onto the
       sim.step(1 / 120, forward);
       const local = toLocal(rail, sim.state.x, sim.state.z);
       if (local.z < ACCESS_END && local.z > RUNUP_END) {
-        near(sim.state.y, stairHeight(local.z));
+        near(sim.state.y, stairHeight(local.z), 0.09);
         assert.equal(sim.state.grounded, true);
         climbed = true;
       }

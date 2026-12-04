@@ -636,66 +636,6 @@
     top: 10px;
   }
 
-  .skate-touch-controls {
-    display: flex;
-    position: absolute;
-    inset: auto 12px 14px;
-    align-items: end;
-    justify-content: space-between;
-    gap: 1rem;
-    pointer-events: none;
-  }
-  .skate-touch-controls button {
-    pointer-events: auto;
-    touch-action: none;
-    user-select: none;
-    appearance: none;
-    border: 1px solid #c6bfda;
-    background: #f7f7f5c9;
-    color: #665c89;
-    border-radius: 7px;
-    min-height: 38px;
-    min-width: 38px;
-    display: grid;
-    place-items: center;
-    font-size: 0.62rem;
-    padding: 0.4rem;
-  }
-  .skate-dpad {
-    display: grid;
-    grid-template-columns: 36px 36px 36px;
-    grid-template-rows: 36px 36px;
-    gap: 4px;
-    pointer-events: none;
-  }
-  .direction-forward {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .direction-left {
-    grid-column: 1;
-    grid-row: 2;
-  }
-  .direction-backward {
-    grid-column: 2;
-    grid-row: 2;
-  }
-  .direction-right {
-    grid-column: 3;
-    grid-row: 2;
-  }
-  .skate-touch-tricks {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 5px;
-  }
-  .skate-touch-tricks .skate-touch-jump {
-    grid-column: 1/-1;
-    background: #5b5ce2d9;
-    color: white;
-    border-color: #5b5ce2;
-  }
-
   .skate-help {
     font-size: 0.68rem;
     line-height: 1.6;
@@ -710,87 +650,6 @@
   }
   .skate-prop-card {
     transition: none;
-  }
-}
-
-@media (hover: none) and (pointer: coarse) {
-  .skate-touch-controls,
-  .skate-touch-controls button,
-  .skate-touch-controls button * {
-    -webkit-touch-callout: none;
-    -webkit-user-select: none;
-    user-select: none;
-  }
-
-  .skate-touch-controls {
-    display: flex;
-    position: absolute;
-    inset: auto 12px 14px;
-    align-items: end;
-    justify-content: space-between;
-    gap: 1rem;
-    pointer-events: none;
-  }
-  .skate-touch-controls button {
-    pointer-events: auto;
-    touch-action: none;
-    user-select: none;
-    appearance: none;
-    border: 1px solid #c6bfda;
-    background: #f7f7f5c9;
-    color: #665c89;
-    border-radius: 7px;
-    min-height: 38px;
-    min-width: 38px;
-    display: grid;
-    place-items: center;
-    font-size: 0.62rem;
-    padding: 0.4rem;
-  }
-  .skate-dpad {
-    display: grid;
-    grid-template-columns: 36px 36px 36px;
-    grid-template-rows: 36px 36px;
-    gap: 4px;
-    pointer-events: none;
-  }
-  .direction-forward {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .direction-left {
-    grid-column: 1;
-    grid-row: 2;
-  }
-  .direction-backward {
-    grid-column: 2;
-    grid-row: 2;
-  }
-  .direction-right {
-    grid-column: 3;
-    grid-row: 2;
-  }
-  .skate-touch-tricks {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 5px;
-  }
-  .skate-touch-tricks .skate-touch-jump {
-    grid-column: 1/-1;
-    background: #5b5ce2d9;
-    color: white;
-    border-color: #5b5ce2;
-  }
-
-  .skate-focus-hint {
-    display: none;
-  }
-  .is-play .skate-instructions > span,
-  .is-play .skate-instructions > button kbd {
-    display: none;
-  }
-  .is-play .skate-instructions > .skate-touch-hint {
-    display: inline;
   }
 }
 
@@ -824,101 +683,295 @@
   padding: 0 0.2rem;
 }
 
-.skate-touch-tricks .skate-touch-push,
 .skate-build-touch-hint {
   display: none;
 }
 
-@media (hover: none) and (pointer: coarse) and (max-width: 1024px) {
+html:has(.skate-app.is-immersive),
+body:has(.skate-app.is-immersive) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.skate-page:has(.is-immersive) .skate-site-header,
+body:has(.skate-app.is-immersive) > .skip-link {
+  visibility: hidden;
+}
+
+.skate-app.is-immersive {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #20272c;
+}
+
+.skate-app.is-immersive > .skate-toolbar,
+.skate-app.is-immersive > .skate-controls-footer {
+  display: none;
+}
+
+.skate-immersive-actions {
+  position: absolute;
+  top: max(12px, calc(env(safe-area-inset-top, 0px) + 8px));
+  right: max(12px, calc(env(safe-area-inset-right, 0px) + 8px));
+  z-index: 2;
+  display: flex;
+  gap: 6px;
+}
+
+.skate-immersive-actions button,
+.skate-immersive-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0 10px;
+  border-radius: 9px;
+  cursor: pointer;
+  font: 600 0.75rem var(--sans), sans-serif;
+  white-space: nowrap;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.skate-immersive-actions button {
+  background: #20272ce8;
+  border: 1px solid #ffffff3d;
+  color: #fff;
+}
+
+.skate-immersive-actions kbd {
+  padding: 2px 4px;
+  border: 1px solid #ffffff45;
+  border-radius: 4px;
+  color: #fff;
+  font: .68rem var(--mono), monospace;
+}
+
+.skate-immersive-toggle {
+  min-block-size: 36px;
+  border: 1px solid #d8d3ef;
+  background: #efeafa;
+  color: #4843a1;
+}
+
+.skate-immersive-toggle:disabled {
+  opacity: .5;
+  cursor: wait;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .skate-immersive-toggle:enabled:hover {
+    background: #e4def6;
+  }
+
+  .skate-immersive-actions button:hover {
+    background: #37394c;
+  }
+}
+
+.skate-app.is-immersive .skate-ride-hud {
+  top: max(12px, calc(env(safe-area-inset-top, 0px) + 8px));
+  left: max(12px, calc(env(safe-area-inset-left, 0px) + 8px));
+  flex-direction: column;
+  align-items: start;
+}
+
+@media (any-pointer: coarse) {
+  .skate-page {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  }
+
   .skate-app {
-    height: calc(100dvh - 50px);
+    --skate-header-height: 50px;
+    height: calc(100dvh - var(--skate-header-height) - env(safe-area-inset-top, 0px));
     min-height: 0;
   }
+
   .skate-app.is-play .skate-workspace {
     flex-direction: column;
   }
+
   .skate-app.is-play .skate-viewport {
     min-height: 0;
   }
-  .skate-touch-controls {
-    flex-shrink: 0;
-    position: relative;
-    inset: auto;
-    gap: 8px;
-    padding: 8px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
-    background: #f7f7f5;
-    border-top: 1px solid #dedee1;
-    align-items: end;
-    touch-action: none;
-  }
-  .skate-touch-controls button {
-    min-width: 44px;
-    min-height: 44px;
-    padding: 4px 6px;
-    font-size: 0.7rem;
-    background: #fff;
-  }
-  .skate-touch-controls button:active {
-    background: #eae6fa;
-  }
-  .skate-dpad {
-    grid-template-columns: repeat(3, 44px);
-    grid-template-rows: 44px;
-  }
-  .skate-dpad .direction-forward {
-    display: none;
-  }
-  .skate-dpad .direction-left,
-  .skate-dpad .direction-right,
-  .skate-dpad .direction-backward {
-    grid-row: 1;
-  }
-  .skate-touch-tricks {
-    grid-template-columns: repeat(2, minmax(64px, 1fr));
-  }
-  .skate-touch-tricks .skate-touch-push {
-    display: grid;
-    grid-row: 2;
-    background: #eae7f9;
-  }
-  .skate-touch-tricks .skate-touch-jump {
-    grid-column: 2;
-    grid-row: 2;
-  }
-  .skate-touch-tricks .skate-touch-jump:active {
-    background: #4344b9;
-  }
-  .skate-app .skate-controls-footer {
-    padding-bottom: env(safe-area-inset-bottom);
-    height: calc(44px + env(safe-area-inset-bottom));
-  }
-  .skate-build-keyboard-hint,
-  .skate-app .skate-orbit-hint {
-    display: none;
-  }
-  .skate-build-touch-hint {
-    display: inline;
-  }
+
   .skate-toolbar .skate-mode-button {
     min-height: 44px;
   }
-}
 
-@media (hover: none) and (pointer: coarse) and (max-width: 760px) {
-  .skate-app { height: calc(100dvh - 42px); }
-}
-
-@media (hover: none) and (pointer: coarse) and (max-width: 1024px) and (max-height: 560px) {
-  .skate-app { height: calc(100dvh - 36px); }
-  .skate-touch-tricks {
-    grid-template-columns: repeat(4, minmax(62px, 1fr));
+  .skate-touch-controls,
+  .skate-touch-controls button,
+  .skate-touch-controls button * {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
+
+  .skate-touch-controls {
+    --skate-direction-size: clamp(44px, 13vw, 56px);
+    --skate-action-width: clamp(60px, 18vw, 78px);
+    display: flex;
+    justify-content: space-between;
+    align-items: end;
+    gap: 8px;
+    padding: 9px 10px;
+    flex-shrink: 0;
+    background: #f7f7f5;
+    border-top: 1px solid #dedee1;
+    pointer-events: none;
+  }
+
+  .skate-touch-controls button {
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    min-height: 44px;
+    padding: 4px;
+    border-radius: 10px;
+    border: 1px solid #c9c2d9;
+    background: #fff;
+    color: #4e466b;
+    font: 600 .72rem var(--sans), sans-serif;
+    appearance: none;
+    pointer-events: auto;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .skate-dpad,
+  .skate-touch-tricks {
+    display: grid;
+    gap: 6px;
+  }
+
+  .skate-dpad {
+    grid-template-columns: repeat(3, var(--skate-direction-size));
+    grid-auto-rows: var(--skate-direction-size);
+  }
+
+  .skate-touch-tricks {
+    grid-template-columns: repeat(2, var(--skate-action-width));
+  }
+
+  .skate-touch-tricks .skate-touch-push,
+  .skate-touch-tricks .skate-touch-jump {
+    grid-row: 2;
+    min-height: 52px;
+    font-size: .84rem;
+  }
+
   .skate-touch-tricks .skate-touch-push {
     grid-column: 1;
-    grid-row: 1;
+    background: #ede9f9;
   }
+
   .skate-touch-tricks .skate-touch-jump {
-    grid-column: 4;
+    grid-column: 2;
+    border-color: #5551cf;
+    background: #5b55d8;
+    color: #fff;
+  }
+
+  .skate-touch-controls button:is([data-held], :active) {
+    border-color: #7161cc;
+    background: #ded5f7;
+  }
+
+  .skate-touch-controls .skate-touch-jump:is([data-held], :active) {
+    border-color: #514ab4;
+    background: #4037a8;
+  }
+
+  .skate-app .skate-controls-footer {
+    height: calc(50px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .skate-app .skate-footer-actions {
+    gap: 6px;
+  }
+
+  .skate-help-toggle,
+  .skate-sound-button,
+  .skate-immersive-toggle,
+  .is-play .skate-instructions > button {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+
+  .skate-focus-hint,
+  .skate-build-keyboard-hint,
+  .skate-app .skate-orbit-hint,
+  .is-play .skate-instructions > span,
+  .is-play .skate-instructions > button kbd {
+    display: none;
+  }
+
+  .skate-build-touch-hint,
+  .is-play .skate-instructions > .skate-touch-hint {
+    display: inline;
+  }
+
+  .skate-app.is-immersive .skate-touch-controls {
+    position: absolute;
+    inset: auto max(10px, calc(env(safe-area-inset-right, 0px) + 8px))
+      max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px))
+      max(10px, calc(env(safe-area-inset-left, 0px) + 8px));
+    z-index: 1;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .is-immersive .skate-touch-controls button:not(.skate-touch-push, .skate-touch-jump) {
+    border-color: #ffffff4d;
+    background: #20272cdd;
+    color: #fff;
+  }
+
+  .is-immersive .skate-touch-controls button:not(.skate-touch-push, .skate-touch-jump):is([data-held], :active),
+  .skate-immersive-actions button:active {
+    background: #514287;
+  }
+}
+
+@media (any-pointer: coarse) and (max-width: 760px) {
+  .skate-app { --skate-header-height: 42px; }
+}
+
+@media (any-pointer: coarse) and (max-width: 480px) {
+  .is-play .skate-instructions > .skate-touch-hint {
+    display: none;
+  }
+}
+
+@media (any-pointer: coarse) and (max-height: 560px) {
+  .skate-app { --skate-header-height: 36px; }
+}
+
+@media (any-pointer: coarse) and (orientation: landscape) and (min-width: 520px) and (max-height: 560px) {
+  .skate-app:not(.is-immersive) .skate-touch-tricks {
+    grid-template-columns: repeat(4, var(--skate-action-width));
+  }
+
+  .skate-app:not(.is-immersive) .skate-touch-tricks .skate-touch-push,
+  .skate-app:not(.is-immersive) .skate-touch-tricks .skate-touch-jump {
     grid-row: 1;
+    min-height: 44px;
+  }
+
+  .skate-app:not(.is-immersive) .skate-touch-tricks .skate-touch-jump {
+    grid-column: 4;
   }
 }

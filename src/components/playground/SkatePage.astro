@@ -9,7 +9,7 @@ const { lang } = Astro.props;
 const t = playgroundCopy[lang];
 const other = lang === 'zh' ? 'en' : 'zh';
 ---
-<Layout title={`${t.skate.title} — ${t.title} · Weijun`} description={t.skate.description} lang={lang} englishPath="/play/skate/">
+<Layout title={`${t.skate.title} — ${t.title} · Weijun`} description={t.skate.description} lang={lang} englishPath="/play/skate/" viewportFit="cover">
   <div class="skate-page">
     <header class="skate-site-header">
       <a class="brand" href={localePath(lang)} aria-label={lang === 'zh' ? 'Weijun 主页' : 'Weijun home'}>W.</a>
