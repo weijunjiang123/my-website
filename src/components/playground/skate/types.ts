@@ -64,6 +64,14 @@ export const BOARD_CONTACT = {
   truck: SKATEBOARD.wheelRadius - SKATEBOARD.hangerRadius,
   deck: BOARD_CLEARANCE,
 };
+export function deckHalfWidth(z: number) {
+  const { halfLength, halfWidth } = BOARD_FOOTPRINT;
+  const shoulder = z >= 0 ? 0.423 : 0.441;
+  const round = Math.max(0, (Math.abs(z) - shoulder) / (halfLength - shoulder));
+  const taper = z >= 0 ? 0.02 : 0.045;
+  return halfWidth * (1 - taper * (z / halfLength) ** 2) *
+    Math.sqrt(Math.max(0, 1 - round ** 2));
+}
 export function deckKickHeight(localZ: number) {
   const nose = localZ >= 0;
   const fromBend = Math.max(0, Math.abs(localZ) - (nose ? 0.34 : 0.356));
@@ -127,14 +135,15 @@ export function toWorld(prop: ParkProp, x: number, z: number) {
 }
 export function railPracticeSpawn(prop: ParkProp, direction = 1) {
   const { width, depth } = DIMENSIONS[prop.kind];
-  const ledge = prop.kind === "ledge" || prop.kind === "manualpad";
-  const approach = Math.PI / 2 + (ledge ? 0.075 : 0.155);
+  const edge = prop.kind === "ledge" || prop.kind === "manualpad" || prop.kind === "table";
+  const approach = Math.PI / 2 + (edge ? 0.075 : 0.155);
+  const offset = edge ? depth / 2 + (prop.kind === "manualpad" ? 0.84 : 0.46) : 0.74;
   const extraRunUp = 0.52;
   return {
     ...toWorld(
       prop,
       -direction * (width / 2 + 3.6 + extraRunUp * Math.sin(approach)),
-      (ledge ? depth / 2 + 0.84 : 0.74) - extraRunUp * Math.cos(approach),
+      offset - extraRunUp * Math.cos(approach),
     ),
     heading: prop.rotation + direction * approach,
   };

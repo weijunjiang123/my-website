@@ -5,6 +5,7 @@ import {
   SKATEBOARD,
   PARK_CURB_WIDTH,
   DIMENSIONS,
+  deckHalfWidth,
   deckKickHeight,
   ROUND_RAIL_RADIUS,
   ROUND_RAIL_POST_RADIUS,
@@ -62,8 +63,10 @@ export type GrindState = {
   speed: number;
   travelHeading: number;
   boardAngle: number;
+  contactX: number;
   contactY: number;
   contactZ: number;
+  edgeHeight?: number;
   supportPitch: number;
   exitHeading: number;
   entrySteer: number;
@@ -95,7 +98,7 @@ export type Surface = {
   gradientZ: number;
   propId: string | null;
 };
-type RailPath = { axis: "x" | "z"; cross: number; min: number; max: number };
+type RailPath = { axis: "x" | "z"; cross: number; min: number; max: number; edgeHeight?: number };
 type DeckSlide = { label: SlideLabel; z: number; y: number; pitch: number };
 type RotationTrack = {
   from: number;
@@ -122,7 +125,8 @@ const SUBSTEP = 1 / 120,
   RAIL_CATCH_REACH = 0.19,
   GRIND_ALIGN_RATE = 24,
   RAIL_ALIGNMENT = Math.cos(Math.PI / 6),
-  LEDGE_ALIGNMENT = Math.cos(Math.PI / 7);
+  FLAT_RAIL_ALIGNMENT = Math.cos(Math.PI / 5),
+  LEDGE_ALIGNMENT = Math.cos(Math.PI / 5.5);
 const POP_WINDUP = 0.064;
 const AIR_TURN_SPEED = 7.8;
 const TABLE_TOP_HALF_DEPTH = 0.475,
@@ -213,12 +217,18 @@ function pathsFor(prop: ParkProp): RailPath[] {
         max: size.width / 2 - 0.04,
       },
     ];
+  if (prop.kind === "table")
+    return [-1, 1].flatMap((side) => [
+      { axis: "x", cross: side * TABLE_TOP_HALF_DEPTH, min: -size.width / 2, max: size.width / 2, edgeHeight: size.height },
+      { axis: "x", cross: side * size.depth / 2, min: -size.width / 2, max: size.width / 2, edgeHeight: TABLE_BENCH_HEIGHT },
+    ]);
   if (isLedge(prop))
     return [-1, 1].map((side) => ({
       axis: "x",
       cross: (side * size.depth) / 2,
       min: -size.width / 2 + 0.04,
       max: size.width / 2 - 0.04,
+      edgeHeight: size.height,
     }));
   if (prop.kind === "stairrail")
     return [{ axis: "z", cross: 0, min: STAIR_RAIL_MIN, max: STAIR_RAIL_MAX }];
@@ -260,6 +270,7 @@ function wallParts(prop: ParkProp): WallPart[] {
   switch (prop.kind) {
     case "rail":
     case "flatbar":
+    case "table":
       return [];
     case "bin":
       return [{ minZ: -depth / 2, maxZ: depth / 2, height, radius: width / 2 }];
@@ -268,20 +279,6 @@ function wallParts(prop: ParkProp): WallPart[] {
         { minZ: -depth / 2, maxZ: BANK_TOP_START, height, bank: "front" },
         { minZ: BANK_TOP_START, maxZ: BANK_TOP_END, height },
         { minZ: BANK_TOP_END, maxZ: depth / 2, height, bank: "rear" },
-      ];
-    case "table":
-      return [
-        { minZ: -TABLE_TOP_HALF_DEPTH, maxZ: TABLE_TOP_HALF_DEPTH, height },
-        {
-          minZ: -depth / 2,
-          maxZ: -TABLE_BENCH_INNER,
-          height: TABLE_BENCH_HEIGHT,
-        },
-        {
-          minZ: TABLE_BENCH_INNER,
-          maxZ: depth / 2,
-          height: TABLE_BENCH_HEIGHT,
-        },
       ];
     case "stairs":
     case "stairrail":
@@ -317,6 +314,28 @@ function railSolids(prop: ParkProp): RailBeam[] {
     bottom: number, top: number,
   ) => makeRailBeam(axis, at - halfLength, at + halfLength, top, top, halfWidth, top - bottom);
   const { width, depth, height } = DIMENSIONS[prop.kind];
+  if (prop.kind === "table") {
+    const benchHalfDepth = (depth / 2 - TABLE_BENCH_INNER) / 2;
+    const benchCenter = TABLE_BENCH_INNER + benchHalfDepth;
+    // Keep the top and seats at their actual heights, with open space below.
+    return [
+      makeRailBeam("x", -width / 2, width / 2, height, height, TABLE_TOP_HALF_DEPTH, 0.095),
+      ...[-1, 1].map((side) => makeRailBeam(
+        "x", -width / 2, width / 2, TABLE_BENCH_HEIGHT, TABLE_BENCH_HEIGHT,
+        benchHalfDepth, 0.085, side * benchCenter,
+      )),
+      ...[-1.04, 1.04].flatMap((x) => [
+        makeRailBeam("z", -1.04, 1.04, 0.075, 0.075, 0.0425, 0.075, x),
+        makeRailBeam("z", -1.04, 1.04, 0.5, 0.5, 0.0425, 0.07, x),
+        makeRailBeam("z", -0.41, 0.41, 0.95, 0.95, 0.0425, 0.07, x),
+        ...[-0.88, -0.35, 0.35, 0.88].map((z) => {
+          const top = Math.abs(z) < 0.5 ? 0.915 : 0.475;
+          return makeRailBeam("z", z - 0.0425, z + 0.0425, top, top, 0.0425, top - 0.055, x);
+        }),
+      ]),
+      makeRailBeam("x", -1.08, 1.08, 0.3175, 0.3175, 0.0375, 0.075),
+    ];
+  }
   if (prop.kind === "rail" || prop.kind === "flatbar") {
     const round = prop.kind === "rail";
     const supportTop = height - (round ? ROUND_RAIL_RADIUS : FLAT_BAR_TUBE_HEIGHT);
@@ -387,7 +406,7 @@ export class SkateSimulation {
   readonly state: SkateState = initialState();
   private props: ParkProp[] = [];
   private walls: { prop: ParkProp; parts: WallPart[]; radius: number }[] = [];
-  private rails: { prop: ParkProp; solids: RailBeam[] }[] = [];
+  private rails: { prop: ParkProp; solids: RailBeam[]; supportCount: number; reach: number }[] = [];
   private slidePaths: { prop: ParkProp; path: RailPath }[] = [];
   private ledgeExit: { propId: string; until: number } | null = null;
   private pressedAgainstWall = false;
@@ -439,7 +458,10 @@ export class SkateSimulation {
     );
     this.rails = this.props.flatMap((prop) => {
       const solids = railSolids(prop);
-      return solids.length ? [{ prop, solids }] : [];
+      const supportCount = prop.kind === "table" ? 3 : prop.kind === "stairrail" ? 2 : 1;
+      const { width, depth } = DIMENSIONS[prop.kind];
+      const reach = Math.hypot(width, depth) / 2 + 0.85;
+      return solids.length ? [{ prop, solids, supportCount, reach }] : [];
     });
     if (!this.props.some((prop) => prop.id === this.takeoffSupport))
       this.takeoffSupport = null;
@@ -451,7 +473,7 @@ export class SkateSimulation {
     if (
       this.state.grounded &&
       this.state.y >
-        this.surfaceAt(this.state.x, this.state.z).height + STEP_HEIGHT
+        this.surfaceAt(this.state.x, this.state.z, this.state.y + STEP_HEIGHT).height + STEP_HEIGHT
     ) {
       this.state.grounded = false;
       this.state.vy = 0;
@@ -600,6 +622,7 @@ export class SkateSimulation {
     const support = this.surfaceAt(
       x + restingAxle.x - pop.offsetX,
       z + restingAxle.z - pop.offsetZ,
+      previous.y + STEP_HEIGHT,
     );
     state.y = support.height;
     this.moveBoard(
@@ -616,7 +639,7 @@ export class SkateSimulation {
     pop.offsetX = offsetX;
     pop.offsetZ = offsetZ;
     state.distance += Math.hypot(state.x - x, state.z - z);
-    const rear = this.surfaceAt(state.x + axle.x, state.z + axle.z);
+    const rear = this.surfaceAt(state.x + axle.x, state.z + axle.z, previous.y + STEP_HEIGHT);
     const normal = Math.hypot(1, rear.gradientX, rear.gradientZ);
     state.y = Math.max(0, rear.height + radius * normal - axle.y);
     state.pitch = pitch;
@@ -650,11 +673,12 @@ export class SkateSimulation {
     }
   }
 
-  surfaceAt(x: number, z: number) {
+  surfaceAt(x: number, z: number, tableCeiling = Infinity) {
     let surface = FLOOR;
     for (const prop of this.props) {
       const candidate = sampleSurface(prop, x, z);
-      if (candidate && candidate.height >= surface.height) surface = candidate;
+      if (candidate && candidate.height >= surface.height &&
+          (prop.kind !== "table" || candidate.height <= tableCeiling)) surface = candidate;
     }
     return surface;
   }
@@ -708,7 +732,7 @@ export class SkateSimulation {
   private remainingFlight() {
     return this.timeToHeight(Math.min(
       this.state.y,
-      this.surfaceAt(this.state.x, this.state.z).height,
+      this.surfaceAt(this.state.x, this.state.z, this.state.y + STEP_HEIGHT).height,
     )) ?? 0;
   }
 
@@ -806,7 +830,7 @@ export class SkateSimulation {
     const previousX = state.x,
       previousZ = state.z,
       previousY = state.y,
-      oldSurface = this.surfaceAt(state.x, state.z);
+      oldSurface = this.surfaceAt(state.x, state.z, previousY + STEP_HEIGHT);
     if (state.grounded && state.y > oldSurface.height + STEP_HEIGHT) {
       state.grounded = false;
       state.vy = 0;
@@ -869,12 +893,13 @@ export class SkateSimulation {
     }
     const exitVy = state.grounded ? this.surfaceVerticalSpeed(oldSurface) : 0;
     this.moveBoard(dx, dz, dt, oldSurface);
-    let surface = this.surfaceAt(state.x, state.z);
+    const tableCeiling = previousY + STEP_HEIGHT;
+    let surface = this.surfaceAt(state.x, state.z, tableCeiling);
     const previous = { x: previousX, y: previousY, z: previousZ };
     if (state.grounded && surface.height >= state.y - STEP_HEIGHT) {
       state.y = surface.height;
       state.vy = 0;
-      if (this.resolveRailHit(previous)) surface = this.surfaceAt(state.x, state.z);
+      if (this.resolveRailHit(previous)) surface = this.surfaceAt(state.x, state.z, tableCeiling);
     } else {
       if (state.grounded) {
         state.grounded = false;
@@ -889,11 +914,11 @@ export class SkateSimulation {
       this.prepareContact(dt);
       const attached = this.tryGrind(input, previousY);
       if (!attached && this.resolveRailHit(previous))
-        surface = this.surfaceAt(state.x, state.z);
+        surface = this.surfaceAt(state.x, state.z, tableCeiling);
       if (
         !attached &&
         state.vy <= 0 &&
-        state.y <= surface.height &&
+        state.y <= surface.height + 0.0025 &&
         previousY >= surface.height - STEP_HEIGHT
       ) {
         state.y = surface.height;
@@ -925,11 +950,15 @@ export class SkateSimulation {
     const state = this.state;
     let first: {
       time: number; normal: Position; depth: number; point: Position;
-      prop: ParkProp; across: "x" | "z"; beam: boolean;
+      prop: ParkProp; solid: RailBeam; canTip: boolean;
     } | null = null;
     const current = { x: state.x, y: state.y, z: state.z };
-    for (const { prop, solids } of this.rails) {
-      if (prop.id === ignore) continue;
+    for (const { prop, solids, supportCount, reach } of this.rails) {
+      if (prop.id === ignore ||
+          Math.min(previous.x, current.x) > prop.x + reach ||
+          Math.max(previous.x, current.x) < prop.x - reach ||
+          Math.min(previous.z, current.z) > prop.z + reach ||
+          Math.max(previous.z, current.z) < prop.z - reach) continue;
       const start = { ...toLocal(prop, previous.x, previous.z), y: previous.y };
       const end = { ...toLocal(prop, current.x, current.z), y: current.y };
       const pose = {
@@ -946,8 +975,8 @@ export class SkateSimulation {
         first = {
           ...hit,
           prop,
-          across: solid.axis === "x" ? "z" : "x",
-          beam: index < (prop.kind === "stairrail" ? 2 : 1),
+          solid,
+          canTip: index < supportCount,
           normal: { x: n.x - prop.x, z: n.z - prop.z, y: hit.normal.y },
         };
       }
@@ -974,26 +1003,33 @@ export class SkateSimulation {
     const nextZ = vz - inward * normal.z;
     if (state.grounded) {
       state.speed = Math.sign(state.speed) * Math.hypot(nextX, nextZ);
+      this.pressedAgainstWall ||= Math.abs(normal.y) < 0.35 && inward < 0;
       if (Math.abs(state.speed) > 0.006)
         this.slideHeading = state.travelHeading = Math.atan2(nextX, nextZ);
     } else {
-      if (!state.grind && first.beam && state.vy < -0.7 && normal.y > 0.52) {
-        const { prop, across } = first;
-        const side = toLocal(prop, state.x, state.z)[across] - first.point[across];
-        const lateral = toLocal(prop, prop.x + vx, prop.z + vz)[across];
-        const sign = Math.sign(Math.abs(lateral) > 0.25 ? lateral : side) || 1;
-        const point = toWorld(prop, across === "x" ? sign : 0, across === "z" ? sign : 0);
-        // With no stable grind, the board tips and rolls off its contact.
-        this.railSlip = {
-          x: point.x - prop.x, z: point.z - prop.z, until: this.time + 0.62, lean: 0.84,
-        };
-      }
+      if (!state.grind && first.canTip && state.vy < -0.7 && normal.y > 0.52)
+        this.tipOffContact(first.prop, first.solid, first.point, vx, vz);
       this.flightX = nextX;
       this.flightZ = nextZ;
       state.vy -= inward * normal.y;
       this.syncFlightSpeed();
     }
     return true;
+  }
+
+  private tipOffContact(prop: ParkProp, solid: RailBeam, contact: Position, vx: number, vz: number) {
+    const across = solid.axis === "x" ? "z" : "x";
+    const local = toLocal(prop, this.state.x, this.state.z);
+    const table = prop.kind === "table";
+    if (table && Math.abs(local[across] - solid.cross) <= solid.radius) return;
+    const side = local[across] - (table ? solid.cross : contact[across]);
+    const lateral = toLocal(prop, prop.x + vx, prop.z + vz)[across];
+    const sign = Math.sign(!table && Math.abs(lateral) > 0.25 ? lateral : side) || 1;
+    const point = toWorld(prop, across === "x" ? sign : 0, across === "z" ? sign : 0);
+    // An unbalanced landing rolls off the edge toward the unsupported wheels.
+    this.railSlip = {
+      x: point.x - prop.x, z: point.z - prop.z, until: this.time + 0.62, lean: table ? 0.46 : 0.84,
+    };
   }
 
   private moveBoard(
@@ -1081,21 +1117,14 @@ export class SkateSimulation {
           this.canSlideOverEdge(prop, position.x + remaining.x, position.z + remaining.z))
           continue;
         const boardAngle = state.heading - prop.rotation;
-        const across =
-          Math.abs(local.x) +
-            halfWidth * Math.abs(Math.cos(boardAngle)) +
-            halfLength * Math.abs(Math.sin(boardAngle)) <=
-          size.width / 2;
         const climbingRearBank =
           state.grounded &&
-          across &&
           isStairs(prop) &&
           support.propId === prop.id &&
           local.z >= STAIR_RUNUP_END &&
           move.z < 0;
         const ridingBank =
           state.grounded &&
-          across &&
           prop.kind === "bank" &&
           support.propId === prop.id;
         for (const part of parts) {
@@ -1110,10 +1139,15 @@ export class SkateSimulation {
             const along = front ? move.z : -move.z;
             const onBank =
               support.propId === prop.id && local.z >= minZ && local.z <= maxZ;
+            const distanceToToe = front ? toe - local.z : local.z - toe;
             const enteringToe =
               along > Math.abs(move.x) * 0.6 &&
-              (front ? local.z <= toe + clearance : local.z >= toe - clearance);
-            if (state.grounded && across && (onBank || enteringToe)) continue;
+              distanceToToe >= -clearance &&
+              Math.abs(local.x + (move.x * Math.max(0, distanceToToe)) / along) <=
+                size.width / 2;
+            // The deck can overhang the shoulder while its wheels climb the
+            // toe or roll off a surface that is already supporting the board.
+            if (state.grounded && (onBank || enteringToe)) continue;
             const fraction = clamp((state.y + 0.04) / part.height, 0, 1);
             if (front) minZ += (maxZ - minZ) * fraction;
             else maxZ -= (maxZ - minZ) * fraction;
@@ -1135,13 +1169,6 @@ export class SkateSimulation {
             },
           );
           if (!candidate || (hit && candidate.time >= hit.time)) continue;
-          // The table's thin seat/top gaps provide no centre support.
-          if (
-            prop.kind === "table" &&
-            candidate.depth > 0 &&
-            Math.hypot(move.x, move.z) < EPSILON
-          )
-            continue;
           const world = toWorld(prop, candidate.normal.x, candidate.normal.z);
           hit = {
             ...candidate,
@@ -1185,13 +1212,13 @@ export class SkateSimulation {
       ? STAIR_HEIGHT / STAIR_RUN
       : 0;
   }
-  private railHeight(prop: ParkProp, position: number) {
-    return prop.kind === "stairrail"
+  private railHeight(prop: ParkProp, position: number, edgeHeight?: number) {
+    return edgeHeight ?? (prop.kind === "stairrail"
       ? stairRailHeight(position)
-      : DIMENSIONS[prop.kind].height;
+      : DIMENSIONS[prop.kind].height);
   }
 
-  private railSupportHeight(prop: ParkProp, x: number, z: number, nominal: number) {
+  private railSupportHeight(prop: ParkProp, x: number, z: number, nominal: number, edgeHeight?: number) {
     const rail = this.rails.find((candidate) => candidate.prop.id === prop.id);
     if (!rail) return nominal;
     const state = this.state;
@@ -1205,9 +1232,10 @@ export class SkateSimulation {
       flipAngle: 0,
     };
     let height = nominal;
-    const beamCount = prop.kind === "stairrail" ? 2 : 1;
-    for (let i = 0; i < beamCount; i++) {
-      const hit = sweepRailBeam(rail.solids[i], start, end, pose);
+    for (let i = 0; i < rail.supportCount; i++) {
+      const solid = rail.solids[i];
+      if (prop.kind === "table" && solid.maxTop !== edgeHeight) continue;
+      const hit = sweepRailBeam(solid, start, end, pose);
       if (hit && hit.normal.y > 0.12)
         height = Math.max(height, start.y - 0.182 * hit.time - 0.002);
     }
@@ -1225,9 +1253,9 @@ export class SkateSimulation {
     const angle = heading - prop.rotation;
     const cross = path.axis === "x" ? local.z : local.x;
     const noseAcross = path.axis === "x" ? Math.cos(angle) : Math.sin(angle);
-    if (Math.abs(noseAcross) < 0.84) return null;
+    if (Math.abs(noseAcross) < (prop.kind === "stairrail" ? 0.84 : 0.78)) return null;
     const contact = (path.cross - cross) / noseAcross;
-    const ledge = isLedge(prop);
+    const ledge = path.edgeHeight !== undefined;
     // For a solid face, the nose must cross from the outside. An
     // approach that swings the rear truck over first is a lipslide.
     if (ledge && (contact < 0 || noseAcross * path.cross >= 0)) return null;
@@ -1249,14 +1277,18 @@ export class SkateSimulation {
     for (const { prop: owner, path } of this.slidePaths) {
       if (owner.id !== prop.id) continue;
       const slide = this.deckSlide(prop, path, x, z, state.heading);
-      if (!slide) continue;
-      const point = rotatedContact(state.heading, state.pitch, state.roll, slide.y, slide.z);
-      if (state.y + point.y < height - 0.045) continue;
-      if (slide.label === "NOSESLIDE") return true;
-      const frontWheel = rotatedContact(state.heading, state.pitch, state.roll, 0, TRUCK_Z);
-      if (state.y + frontWheel.y >= height - 0.028) return true;
+      if (slide && this.clearsEdge(slide, height)) return true;
     }
     return false;
+  }
+
+  private clearsEdge(slide: DeckSlide, height: number) {
+    const { y, heading, pitch, roll } = this.state;
+    const deck = rotatedContact(heading, pitch, roll, slide.y, slide.z);
+    if (y + deck.y < height - 0.045) return false;
+    if (slide.label === "NOSESLIDE") return true;
+    const frontWheel = rotatedContact(heading, pitch, roll, 0, TRUCK_Z);
+    return y + frontWheel.y >= height - 0.028;
   }
 
   private planePose(
@@ -1289,7 +1321,7 @@ export class SkateSimulation {
     if (state.vy < 0 && !this.flip) {
       const nextX = state.x + this.flightX * 0.09;
       const nextZ = state.z + this.flightZ * 0.09;
-      const landing = this.surfaceAt(nextX, nextZ);
+      const landing = this.surfaceAt(nextX, nextZ, state.y + STEP_HEIGHT);
       if (state.y - landing.height < 0.55) {
         const forwardSlope =
           landing.gradientX * Math.sin(state.heading) +
@@ -1328,7 +1360,7 @@ export class SkateSimulation {
         const point = toLocal(prop, nextX, nextZ);
         const along = path.axis === "x" ? point.x : point.z;
         if (along < path.min || along > path.max) continue;
-        if (Math.abs(state.y + BOARD_CONTACT.deck - this.railHeight(prop, along)) > 0.33)
+        if (Math.abs(state.y + BOARD_CONTACT.deck - this.railHeight(prop, along, path.edgeHeight)) > 0.33)
           continue;
         const slide = this.deckSlide(prop, path, nextX, nextZ, state.heading);
         if (!slide) continue;
@@ -1384,9 +1416,14 @@ export class SkateSimulation {
       const alongVelocity =
         this.flightX * Math.sin(positiveHeading) +
         this.flightZ * Math.cos(positiveHeading);
-      const ledge = isLedge(prop);
+      const { edgeHeight } = path;
+      const ledge = edgeHeight !== undefined;
       const slide = this.deckSlide(prop, path, state.x, state.z, heading);
-      const alignment = ledge ? LEDGE_ALIGNMENT : RAIL_ALIGNMENT;
+      const sloped = prop.kind === "stairrail";
+      const alignment = ledge
+        ? LEDGE_ALIGNMENT
+        : sloped ? RAIL_ALIGNMENT : FLAT_RAIL_ALIGNMENT;
+      const catchReach = prop.kind === "flatbar" ? 0.215 : RAIL_CATCH_REACH;
       if (
         Math.abs(alongVelocity) < 0.45 ||
         Math.abs(alongVelocity) < speed * alignment ||
@@ -1396,67 +1433,70 @@ export class SkateSimulation {
       // The inside wheels ride the solid cap. A round rail can catch one axle first.
       const contactZ = slide?.z ?? 0;
       const contactY = slide?.y ?? (ledge ? 0 : BOARD_CONTACT.truck);
+      const side = Math.sign(path.cross);
+      const contactX = ledge && !slide
+        ? side * Math.sign(Math.sin(heading - prop.rotation)) * WHEEL_X
+        : 0;
       const offset = rotatedContact(
         heading,
         state.pitch,
         state.roll,
         contactY,
         contactZ,
+        contactX,
       );
       const local = toLocal(prop, state.x + offset.x, state.z + offset.z);
       const along = path.axis === "x" ? local.x : local.z;
       const cross = path.axis === "x" ? local.z : local.x;
       if (along < path.min || along > path.max) continue;
-      const side = Math.sign(path.cross);
       const crossError = cross - path.cross;
       if (!slide && (
         ledge
-          ? crossError * side < 0
-          : Math.abs(crossError) > RAIL_CATCH_REACH
+          ? (toLocal(prop, state.x, state.z).z - path.cross) * side < 0
+          : Math.abs(crossError) > catchReach
       ))
         continue;
-      const wheel = ledge
-        ? side * Math.sign(Math.sin(heading - prop.rotation)) * WHEEL_X
-        : 0;
-      const axleTouches = (z: number) => {
+      const axleGap = (z: number) => {
         const truck = rotatedContact(
           heading,
           state.pitch,
           state.roll,
           contactY,
           z,
-          wheel,
+          contactX,
         );
         const point = toLocal(prop, state.x + truck.x, state.z + truck.z);
         const transverse = path.axis === "x" ? point.z : point.x;
         const length = path.axis === "x" ? point.x : point.z;
         const gap = transverse - path.cross;
-        return (
-          length >= path.min - TRUCK_Z &&
-          length <= path.max + TRUCK_Z &&
-          (ledge ? gap * side <= 0.035 : Math.abs(gap) <= RAIL_CATCH_REACH)
-        );
+        if (length < path.min - TRUCK_Z || length > path.max + TRUCK_Z)
+          return Infinity;
+        return ledge ? gap * side : Math.abs(gap);
       };
       if (!slide) {
-        const frontTouches = axleTouches(TRUCK_Z);
-        const rearTouches = axleTouches(-TRUCK_Z);
-        if (ledge ? !(frontTouches && rearTouches) : !(frontTouches || rearTouches))
-          continue;
-      } else if (ledge && !this.canSlideOverEdge(prop, state.x, state.z)) continue;
+        const front = axleGap(TRUCK_Z);
+        const rear = axleGap(-TRUCK_Z);
+        if (ledge) {
+          // Let the second truck settle into line after the first reaches
+          // the cap, provided both are still within a wheel's reach.
+          if (Math.min(front, rear) > 0.035 || Math.max(front, rear) > 0.105)
+            continue;
+        } else if (Math.min(front, rear) > catchReach) continue;
+      } else if (ledge && !this.clearsEdge(slide, edgeHeight)) continue;
       const slope = this.pathSlope(prop, along);
       if (state.vy > slope * alongVelocity) continue;
-      const nominal = this.railHeight(prop, along) - offset.y;
+      const nominal = this.railHeight(prop, along, edgeHeight) - offset.y;
       if (state.y > nominal + 0.18 || previousY < nominal - 0.04) continue;
       // A wheel can touch first on a slightly off-centre entry. Use the
       // board's swept shape to set the supporting height before it centres.
-      const support = this.railSupportHeight(prop, state.x, state.z, nominal);
+      const support = this.railSupportHeight(prop, state.x, state.z, nominal, edgeHeight);
       const error = state.y - support;
-      if (error > 0.012 || previousY < support - 0.04) continue;
+      if (error > (sloped ? 0.012 : 0.022) || previousY < support - 0.04) continue;
       const base = this.planePose(prop, path.axis, along, heading, slide?.pitch);
-      const pitchTolerance = prop.kind === "stairrail" ? 0.34 : 0.16;
+      const pitchTolerance = sloped ? 0.34 : 0.2;
       if (
         Math.abs(state.pitch - base.pitch) > pitchTolerance ||
-        Math.abs(state.roll - base.roll) > 0.18
+        Math.abs(state.roll - base.roll) > (sloped ? 0.18 : 0.22)
       )
         continue;
       const direction: 1 | -1 = alongVelocity > 0 ? 1 : -1;
@@ -1464,7 +1504,7 @@ export class SkateSimulation {
         positiveHeading + (direction < 0 ? Math.PI : 0),
       );
       const targetCross = ledge && !slide
-        ? path.cross + side * (WHEEL_X - 0.03)
+        ? path.cross - side * 0.03
         : path.cross;
       const localVelocity = toLocal(
         prop,
@@ -1498,8 +1538,10 @@ export class SkateSimulation {
         speed: Math.abs(alongVelocity),
         travelHeading,
         boardAngle: wrapAngle(heading - travelHeading),
+        contactX,
         contactY,
         contactZ,
+        edgeHeight,
         supportPitch: slide?.pitch ?? 0,
         exitHeading: wrapAngle(exitHeading),
         entrySteer: Number(input.left) - Number(input.right),
@@ -1577,6 +1619,7 @@ export class SkateSimulation {
         state.roll,
         grind.contactY,
         grind.contactZ,
+        grind.contactX,
       ),
       point =
         grind.axis === "x"
@@ -1585,11 +1628,11 @@ export class SkateSimulation {
     // The leading truck can roll past the endpoint while the trailing
     // truck still supports the board on the same tangent.
     state.y =
-      this.railHeight(prop, lastContact) + grind.slope * overhang - offset.y;
+      this.railHeight(prop, lastContact, grind.edgeHeight) + grind.slope * overhang - offset.y;
     state.heading = heading;
     const x = point.x - offset.x;
     const z = point.z - offset.z;
-    state.y = this.railSupportHeight(prop, x, z, state.y);
+    state.y = this.railSupportHeight(prop, x, z, state.y, grind.edgeHeight);
     this.moveBoard(
       x - previous.x,
       z - previous.z,
@@ -1614,10 +1657,11 @@ export class SkateSimulation {
     state.grounded = false;
     state.trickName = grindName(grind);
     state.trickTime = 0.35;
+    const bearing = sliding
+      ? deckHalfWidth(grind.contactZ) * Math.abs(Math.sin(grind.boardAngle))
+      : TRUCK_Z * Math.abs(Math.cos(grind.boardAngle));
     if (
-      Math.abs(overhang) >= (sliding
-        ? BOARD_FOOTPRINT.halfWidth * 0.6
-        : TRUCK_Z * Math.abs(Math.cos(grind.boardAngle))) ||
+      Math.abs(overhang) >= bearing ||
       grind.speed < 0.18
     )
       this.leaveGrind();
@@ -1636,7 +1680,7 @@ export class SkateSimulation {
     state.grounded = false;
     this.grindCooldown = 0.3;
     const prop = this.props.find((item) => item.id === grind.propId);
-    if (steer && !velocity && prop && !isLedge(prop)) {
+    if (steer && !velocity && prop && grind.edgeHeight === undefined) {
       this.railSlip = {
         x: steer * Math.cos(grind.travelHeading),
         z: -steer * Math.sin(grind.travelHeading),
@@ -1645,11 +1689,11 @@ export class SkateSimulation {
       };
     }
     if (grind.label !== "50–50") {
-      if (!velocity && prop && isLedge(prop)) {
+      if (!velocity && prop && grind.edgeHeight !== undefined) {
         const side = Math.sign(grind.targetCross);
         this.flightX += Math.sin(prop.rotation) * side * 0.52;
         this.flightZ += Math.cos(prop.rotation) * side * 0.52;
-        this.ledgeExit = { propId: prop.id, until: this.time + 0.24 };
+        if (isLedge(prop)) this.ledgeExit = { propId: prop.id, until: this.time + 0.24 };
       }
       this.beginFlightPose();
       const from = state.heading;

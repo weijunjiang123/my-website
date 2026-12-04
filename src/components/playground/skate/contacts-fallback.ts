@@ -3,7 +3,7 @@ import { BOARD_CONTACT, BOARD_FOOTPRINT, BOARD_PIVOT, SKATEBOARD, deckKickHeight
 type Vector = { x: number; y: number; z: number };
 type Axis = { normal: Vector; offset: number; velocity: number; extent: number };
 type Pose = { heading: number; pitch: number; roll: number; flipAngle: number };
-type Beam = { axis: "x" | "z"; min: number; max: number; minTop: number; maxTop: number; radius: number; height?: number };
+type Beam = { axis: "x" | "z"; cross: number; min: number; max: number; minTop: number; maxTop: number; radius: number; height?: number };
 const axes = [{ x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 }];
 const dot = (a: Vector, b: Vector) => a.x * b.x + a.y * b.y + a.z * b.z;
 const scale = (v: Vector, factor: number) => ({ x: v.x * factor, y: v.y * factor, z: v.z * factor });
@@ -74,8 +74,8 @@ export function fallbackBeam(beam: Beam, start: Vector, end: Vector, pose: Pose)
   if (
     Math.min(start[beam.axis], end[beam.axis]) > beam.max + 0.75 ||
     Math.max(start[beam.axis], end[beam.axis]) < beam.min - 0.75 ||
-    Math.min(start[cross], end[cross]) > beam.radius + 0.75 ||
-    Math.max(start[cross], end[cross]) < -beam.radius - 0.75 ||
+    Math.min(start[cross], end[cross]) > beam.cross + beam.radius + 0.75 ||
+    Math.max(start[cross], end[cross]) < beam.cross - beam.radius - 0.75 ||
     Math.max(start.y, end.y) < Math.min(beam.minTop, beam.maxTop) - thickness - 0.75 ||
     Math.min(start.y, end.y) > Math.max(beam.minTop, beam.maxTop) + 0.75
   ) return null;
@@ -94,8 +94,8 @@ export function fallbackBeam(beam: Beam, start: Vector, end: Vector, pose: Pose)
     y: cp * cr * BOARD_PIVOT, z: s * sr * BOARD_PIVOT + c * sp * cr * BOARD_PIVOT };
   const [bx, by, bz] = axes.map(transform);
   const middle = (beam.min + beam.max) / 2;
-  const center = { x: beam.axis === "x" ? middle : 0,
-    y: (beam.minTop + beam.maxTop - thickness) / 2, z: beam.axis === "z" ? middle : 0 };
+  const center = { x: beam.axis === "x" ? middle : beam.cross,
+    y: (beam.minTop + beam.maxTop - thickness) / 2, z: beam.axis === "z" ? middle : beam.cross };
   const delta = subtract(end, start);
   const halfLength = (beam.max - beam.min) / 2;
   const beamExtent = beam.axis === "x"

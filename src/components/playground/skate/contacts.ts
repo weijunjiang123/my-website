@@ -1,5 +1,5 @@
 import type { Rotation, Shape, Vector } from "@dimforge/rapier3d-compat";
-import { BOARD_FOOTPRINT, BOARD_PIVOT, SKATEBOARD, deckKickHeight } from "./types";
+import { BOARD_FOOTPRINT, BOARD_PIVOT, SKATEBOARD, deckHalfWidth, deckKickHeight } from "./types";
 import { fallbackBeam, fallbackProp } from "./contacts-fallback";
 
 type Rapier = typeof import("@dimforge/rapier3d-compat");
@@ -15,6 +15,7 @@ type BoardPose = {
 type BeamShape = { shape: Shape; center: Vector };
 export type RailBeam = {
   axis: "x" | "z";
+  cross: number;
   min: number;
   max: number;
   minTop: number;
@@ -148,12 +149,13 @@ export function makeRailBeam(
   maxTop: number,
   radius: number,
   height?: number,
+  cross = 0,
 ): RailBeam {
-  return { axis, min, max, minTop, maxTop, radius, height };
+  return { axis, cross, min, max, minTop, maxTop, radius, height };
 }
 
 function createBeamShape(beam: RailBeam, rapier: Rapier): BeamShape {
-  const { axis, min, max, minTop, maxTop, radius, height } = beam;
+  const { axis, cross, min, max, minTop, maxTop, radius, height } = beam;
   if (height !== undefined && minTop === maxTop) {
     const halfLength = (max - min) / 2;
     const middle = (min + max) / 2;
@@ -163,9 +165,9 @@ function createBeamShape(beam: RailBeam, rapier: Rapier): BeamShape {
         axis === "x" ? radius : halfLength,
       ),
       center: {
-        x: axis === "x" ? middle : 0,
+        x: axis === "x" ? middle : cross,
         y: minTop - height / 2,
-        z: axis === "x" ? 0 : middle,
+        z: axis === "x" ? cross : middle,
       },
     };
   }
@@ -182,7 +184,7 @@ function createBeamShape(beam: RailBeam, rapier: Rapier): BeamShape {
       const y = height === undefined
         ? top + radius * (Math.sin(angle) - 1)
         : i < 2 ? top - height : top;
-      vertices.push(axis === "x" ? along : across, y, axis === "x" ? across : along);
+      vertices.push(axis === "x" ? along : cross + across, y, axis === "x" ? cross + across : along);
     }
   }
   return { shape: new rapier.ConvexPolyhedron(new Float32Array(vertices)), center: still };
@@ -198,7 +200,7 @@ function createBoardShape(rapier: Rapier): Shape {
     positions.push(position);
     rotations.push(rotation);
   };
-  const { halfWidth, halfLength } = BOARD_FOOTPRINT;
+  const { halfLength } = BOARD_FOOTPRINT;
   const { thickness, wheelRadius, wheelHalfWidth, wheelX, axleZ, hangerRadius } = SKATEBOARD;
   // Separate the two kicks from the waist so the board is thin on both sides
   // of the deck. A single hull fills the space between the concave tips.
@@ -209,11 +211,7 @@ function createBoardShape(rapier: Rapier): Shape {
   ]) {
     const vertices: number[] = [];
     for (const z of stations) {
-      const shoulder = z >= 0 ? 0.423 : 0.441;
-      const round = Math.max(0, (Math.abs(z) - shoulder) / (halfLength - shoulder));
-      const taper = z >= 0 ? 0.02 : 0.045;
-      const width = halfWidth * (1 - taper * (z / halfLength) ** 2) *
-        Math.sqrt(Math.max(0, 1 - round ** 2));
+      const width = deckHalfWidth(z);
       const y = deckKickHeight(z);
       const rise = Math.max(0, Math.min(1, (Math.abs(z) - 0.395) / (halfLength - 0.395)));
       const edgeRise = 0.0105 * (1 - rise * rise * (3 - 2 * rise));
@@ -276,8 +274,8 @@ export function sweepRailBeam(
   if (
     Math.min(start[beam.axis], end[beam.axis]) > beam.max + reach ||
     Math.max(start[beam.axis], end[beam.axis]) < beam.min - reach ||
-    Math.min(start[shortAxis], end[shortAxis]) > beam.radius + reach ||
-    Math.max(start[shortAxis], end[shortAxis]) < -beam.radius - reach
+    Math.min(start[shortAxis], end[shortAxis]) > beam.cross + beam.radius + reach ||
+    Math.max(start[shortAxis], end[shortAxis]) < beam.cross - beam.radius - reach
   ) return null;
 
   const boardRoll = roll + flipAngle;
