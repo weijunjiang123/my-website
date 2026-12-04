@@ -50,6 +50,9 @@ test("touch physics starts with local collision when WebAssembly is unavailable"
   const pose = { heading: 0, pitch: 0, roll: 0, flipAngle: 0 };
   assert.equal(sweepRailBeam(beam, { x: 0, y: 0, z: -1 }, { x: 0, y: 0, z: 1 }, pose), null);
   assert.ok(sweepRailBeam(beam, { x: 0, y: 0.3, z: -1 }, { x: 0, y: 0.3, z: 1 }, pose)?.normal.z < 0);
+  const bench = makeRailBeam("x", -1.5, 1.5, 0.55, 0.55, 0.22, 0.085, 0.88);
+  assert.ok(sweepRailBeam(bench, { x: 0, y: 0.72, z: 0.88 }, { x: 0, y: 0.3, z: 0.88 }, pose)?.normal.y > 0);
+  assert.equal(sweepRailBeam(bench, { x: 0, y: 0.72, z: -0.88 }, { x: 0, y: 0.3, z: -0.88 }, pose), null);
 });
 const source = await readFile(
   new URL("../src/components/playground/skate/physics.ts", import.meta.url),
@@ -407,7 +410,7 @@ test("air steering combines with an ollie or flip in either order while preservi
 });
 
 test("solid props block ground travel in rotated layouts; airborne riders can land on table tops", () => {
-  for (const kind of ["ledge", "bin", "table"])
+  for (const kind of ["ledge", "bin"])
     for (const rotation of [0, Math.PI / 3]) {
       const obstacle = prop(kind, rotation),
         sim = new SkateSimulation([obstacle]);
@@ -616,7 +619,7 @@ test("a high-speed ollie collides with a ledge until it has clearance", () => {
   assert.ok(high.state.z > 1.6 && high.state.speed > 6.1);
 });
 
-test("table benches and gaps retain their real support after rotation", () => {
+test("table panels support the board while their gaps and frame remain distinct after rotation", () => {
   for (const rotation of [0, Math.PI / 3]) {
     const table = prop("table", rotation);
     for (const [z, height] of [
@@ -627,7 +630,9 @@ test("table benches and gaps retain their real support after rotation", () => {
       const point = toWorld(table, 0, z);
       near(sampleSurface(table, point.x, point.z).height, height);
       const sim = new SkateSimulation([table]);
-      place(sim, table, 0, z, { y: 1.4, vy: -1, grounded: false });
+      place(sim, table, 0, z, {
+        heading: rotation + Math.PI / 2, y: 1.4, vy: -1, grounded: false,
+      });
       advance(sim, 1);
       near(sim.state.y, height);
     }
@@ -635,11 +640,38 @@ test("table benches and gaps retain their real support after rotation", () => {
       const point = toWorld(table, 0, z);
       assert.equal(sampleSurface(table, point.x, point.z), null);
       const sim = new SkateSimulation([table]);
-      place(sim, table, 0, z, { y: 1.4, vy: -1, grounded: false });
-      advance(sim, 1);
-      near(sim.state.y, 0);
-      near(toLocal(table, sim.state.x, sim.state.z).z, z);
+      place(sim, table, 0, z, {
+        heading: rotation + Math.PI / 2, y: 1.4, vy: -1, grounded: false,
+      });
+      advance(sim, 1.5);
+      assert.ok(sim.state.y <= 0.554);
+      assert.ok(Math.abs(toLocal(table, sim.state.x, sim.state.z).z) > 0.66);
     }
+    for (const x of [0, -1.04]) {
+      const sim = new SkateSimulation([table]);
+      place(sim, table, x, -3.5, { heading: rotation, speed: 5 });
+      advance(sim, 1.2, forward);
+      near(sim.state.y, 0, 0.0025);
+      const { z } = toLocal(table, sim.state.x, sim.state.z);
+      if (x === 0) assert.ok(z > 1.1);
+      else assert.ok(z < -1.1 && sim.state.speed < 0.1);
+    }
+  }
+});
+
+test("a descending board can pass the table seam and ride clear without losing its forward motion", () => {
+  for (const rotation of [0, Math.PI / 3]) {
+    const table = prop("table", rotation);
+    const sim = new SkateSimulation([table]);
+    place(sim, table, -1.2, 0.568, {
+      heading: rotation + Math.PI / 2, speed: 2.2, y: 1.02, vy: -1, grounded: false,
+    });
+    advance(sim, 1.65);
+    assert.ok(toLocal(table, sim.state.x, sim.state.z).x > 1.65);
+    assert.ok(sim.state.speed > 1.4);
+    advance(sim, 0.8, forward);
+    assert.equal(sim.state.grounded, true);
+    near(sim.state.y, 0);
   }
 });
 
@@ -652,6 +684,31 @@ test("ramps ride continuously and supply the correct uphill pitch", () => {
     near(sim.state.y, sampleSurface(ramp, sim.state.x, sim.state.z).height);
     assert.ok(sim.state.pitch < -0.1);
     assert.equal(sim.state.grounded, true);
+  }
+});
+
+test("angled toe entries and shoulder approaches roll up rotated slopes", () => {
+  for (const kind of ["ramp", "bank", "stairs", "stairrail"]) {
+    const obstacle = prop(kind, Math.PI / 3);
+    const { width, depth } = DIMENSIONS[kind];
+    const direction = kind === "stairs" || kind === "stairrail" ? -1 : 1;
+    const baseHeading = obstacle.rotation + (direction < 0 ? Math.PI : 0);
+    for (const [x, z, turn, duration] of [
+      [width / 2 - 0.12, -direction * (depth / 2 + 0.38), -0.27 * direction, 0.58],
+      [width / 2 - 0.08, -direction * (depth / 2 - 0.85), 0.04 * direction, 0.32],
+    ]) {
+      const sim = new SkateSimulation([obstacle]);
+      const point = toWorld(obstacle, x, z);
+      sim.reset({ ...point, heading: baseHeading + turn });
+      sim.state.y = sim.surfaceAt(point.x, point.z).height;
+      sim.state.speed = 2.7;
+      advance(sim, duration, forward);
+      const local = toLocal(obstacle, sim.state.x, sim.state.z);
+      assert.equal(sim.state.grounded, true, kind);
+      assert.ok((local.z - z) * direction > 0.85, kind);
+      assert.ok(Math.abs(local.x) < width / 2, kind);
+      assert.ok(sim.state.y > 0.3 && sim.state.speed > 2.7, kind);
+    }
   }
 });
 
@@ -1206,6 +1263,68 @@ test("both default practice lanes tolerate a range of takeoff times", () => {
     }
     assert.ok(hits >= 2, `${kind} practice successes: ${hits}/3`);
   }
+});
+
+test("a plain ollie can catch a 50–50 from the ledge or table practice approach", () => {
+  for (const kind of ["ledge", "table"]) {
+    const obstacle = DEFAULT_PROPS.find((prop) => prop.kind === kind);
+    let hits = 0;
+    for (const duration of [0.67, 0.75, 0.83]) {
+      const sim = new SkateSimulation(DEFAULT_PROPS);
+      sim.reset(railPracticeSpawn(obstacle));
+      advance(sim, duration, forward);
+      sim.jump();
+      lift(sim);
+      for (let step = 0; step < 160 && !sim.state.grounded && !sim.state.grind; step++)
+        sim.step(1 / 120, coast);
+      if (sim.state.grind?.propId === obstacle.id && sim.state.grind.label === "50–50")
+        hits++;
+    }
+    assert.ok(hits >= 2, `${kind} practice successes: ${hits}/3`);
+  }
+});
+
+test("tabletop and bench edges support the wheels, belly, or nose and release each at the end", () => {
+  const rotation = Math.PI / 3;
+  const table = prop("table", rotation);
+  for (const [cross, height] of [[0.475, 1.05], [1.1, 0.55]]) {
+    for (const [label, side, spacing, heightOffset] of [
+      ["50–50", 1, 0.105, 0.01],
+      ["BOARDSLIDE", 1, 0.035, 0.13],
+      ["NOSESLIDE", -1, 0.46, -BOARD_CONTACT.deck - 0.022],
+    ]) {
+      const heading = rotation + (label === "50–50" ? Math.PI / 2 : side > 0 ? Math.PI : 0);
+      const sim = slideApproach(table, -1.08, side * (cross + spacing), heading, height + heightOffset);
+      for (let i = 0; i < 140 && !sim.state.grind && !sim.state.grounded; i++)
+        sim.step(1 / 120, coast);
+      assert.equal(sim.state.grind?.label, label, `${label} at ${height}`);
+      near(angularDelta(heading, sim.state.heading), 0, 0.02);
+      advance(sim, 0.25);
+      const { contactX, contactY, contactZ } = sim.state.grind;
+      const point = contactWorld(sim.state, contactY, contactZ, contactX);
+      near(point.y, height, 0.045);
+      near(toLocal(table, point.x, point.z).z, side * cross, 0.045);
+      for (let i = 0; i < 200 && sim.state.grind; i++) sim.step(1 / 120, coast);
+      assert.equal(sim.state.grind, null);
+      assert.ok(toLocal(table, sim.state.x, sim.state.z).x > 1.45);
+      assert.ok(Math.abs(sim.state.speed) > 1.1);
+      advance(sim, 0.7);
+      assert.equal(sim.state.grounded, true);
+      near(sim.state.y, 0);
+    }
+  }
+});
+
+test("a slightly rotated board can settle into a flat-bar grind on contact", () => {
+  const bar = prop("flatbar", Math.PI / 3);
+  const heading = bar.rotation + Math.PI / 2 + 0.58;
+  const sim = slideApproach(bar, -1, 0.12, heading, 0.68);
+  for (let i = 0; i < 75 && !sim.state.grind && !sim.state.grounded; i++)
+    sim.step(1 / 120, coast);
+  assert.equal(sim.state.grind?.label, "50–50");
+  assert.ok(Math.abs(angularDelta(heading, sim.state.heading)) < 0.04);
+  advance(sim, 0.18);
+  assert.ok(Math.abs(angularDelta(bar.rotation + Math.PI / 2, sim.state.heading)) < 0.10);
 });
 
 test("contact locks reject distant, transverse, rising, nearly stopped and uncaught boards without speed boosts", () => {

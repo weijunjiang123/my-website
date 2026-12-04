@@ -8,7 +8,7 @@ import {
   DIMENSIONS, BOARD_FOOTPRINT, SKATEBOARD, BOARD_CLEARANCE, BOARD_PIVOT,
   PARK_SIZE, PARK_CURB_WIDTH, STAIR_STEPS, STAIR_HEIGHT, STAIR_RUN, STAIR_START,
   STAIR_TOP, RUNUP_END, ACCESS_END, STAIR_RAIL_MIN, STAIR_RAIL_MAX,
-  BANK_TOP_START, BANK_TOP_END, bankHeight, stairHeight, stairRailHeight, deckKickHeight,
+  BANK_TOP_START, BANK_TOP_END, bankHeight, stairHeight, stairRailHeight, deckHalfWidth, deckKickHeight,
   FLAT_BAR_TUBE_HEIGHT, FLAT_BAR_TUBE_DEPTH, FLAT_BAR_POST_HALF, RAIL_POST_SPACING,
   ROUND_RAIL_RADIUS, ROUND_RAIL_POST_RADIUS, STAIR_RAIL_RADIUS, STAIR_RAIL_POST_RADIUS, STAIR_RAIL_POSTS,
   type ParkTheme, type PropKind,
@@ -518,14 +518,6 @@ export function createProp(kind: PropKind): THREE.Group {
 const deckHalfLength = BOARD_FOOTPRINT.halfLength;
 const deckBevel = .0018;
 const deckRows = 72;
-
-function deckHalfWidth(z: number) {
-  const shoulder = z >= 0 ? .423 : .441;
-  const round = Math.max(0, (Math.abs(z) - shoulder) / (deckHalfLength - shoulder));
-  const taper = z >= 0 ? .02 : .045;
-  return BOARD_FOOTPRINT.halfWidth * (1 - taper * (z / deckHalfLength) ** 2)
-    * Math.sqrt(Math.max(0, 1 - round ** 2));
-}
 
 function deckCenterHeight(x: number, z: number) {
   const halfWidth = Math.max(.0001, deckHalfWidth(z));

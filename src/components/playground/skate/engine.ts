@@ -673,9 +673,9 @@ export class SkateEngine {
   }
   private resetSimulation() {
     const selected = this.props.find((prop) => prop.id === this.selected);
-    const ledge = selected?.kind === "ledge" || selected?.kind === "manualpad";
+    const edge = selected?.kind === "ledge" || selected?.kind === "manualpad" || selected?.kind === "table";
     const rail = selected?.kind === "rail" || selected?.kind === "flatbar";
-    if (selected && (ledge || rail)) {
+    if (selected && (edge || rail)) {
       const margin = PARK_CURB_WIDTH + BOARD_FOOTPRINT.halfLength + 0.1;
       // Start beside the obstacle, with a shallow approach across its line.
       for (const direction of [1, -1]) {
