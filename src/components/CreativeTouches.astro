@@ -38,17 +38,18 @@ const { lang = 'en' } = Astro.props;
   }
 
   /* ── Live time element ─────────────────────────────────────────────────── */
-  .hero-clock {
+  :global(.hero-clock) {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
     color: var(--muted);
     font-family: var(--mono);
-    font-size: 0.68rem;
+    font-size: inherit;
+    font-variant-numeric: tabular-nums;
     text-transform: uppercase;
     letter-spacing: 0.06em;
   }
-  .hero-clock-dot {
+  :global(.hero-clock-dot) {
     display: block;
     width: 5px;
     height: 5px;
@@ -120,7 +121,7 @@ const { lang = 'en' } = Astro.props;
 
   @media (prefers-reduced-motion: reduce) {
     .cursor-spotlight { display: none; }
-    .hero-clock-dot { animation: none; }
+    :global(.hero-clock-dot) { animation: none; }
     .copy-toast { transition: none; }
     .easter-egg { transition: none; }
     .easter-egg span { transition: none; }
@@ -168,21 +169,19 @@ const { lang = 'en' } = Astro.props;
 
     const clockEl = document.createElement('span');
     clockEl.className = 'hero-clock mono';
-    clockEl.setAttribute('aria-label', 'Current time in Nanjing (UTC+8)');
+    clockEl.setAttribute('aria-label', document.documentElement.lang === 'zh-CN' ? '南京时间' : 'Current time in Nanjing');
     clockEl.innerHTML = `<i class="hero-clock-dot" aria-hidden="true"></i><time class="hero-clock-value"></time>`;
     heroMeta.appendChild(clockEl);
 
     const timeEl = clockEl.querySelector<HTMLElement>('.hero-clock-value');
+    const clock = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Shanghai', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
     const update = () => {
       if (!timeEl) return;
       const d = new Date();
-      // Offset to UTC+8
-      const utc8 = new Date(d.getTime() + (d.getTimezoneOffset() + 480) * 60000);
-      const h = String(utc8.getHours()).padStart(2, '0');
-      const m = String(utc8.getMinutes()).padStart(2, '0');
-      const s = String(utc8.getSeconds()).padStart(2, '0');
-      timeEl.textContent = `${h}:${m}:${s}`;
-      timeEl.setAttribute('datetime', utc8.toISOString());
+      timeEl.textContent = clock.format(d);
+      timeEl.setAttribute('datetime', d.toISOString());
     };
     update();
     setInterval(update, 1000);
@@ -208,7 +207,7 @@ const { lang = 'en' } = Astro.props;
         if (!navigator.clipboard) return; // let default open
         e.preventDefault();
         navigator.clipboard.writeText(email).then(() => {
-          showToast('Email copied ✓');
+          showToast(document.documentElement.lang === 'zh-CN' ? '邮箱已复制 ✓' : 'Email copied ✓');
         }).catch(() => {
           window.location.href = link.href; // fallback
         });

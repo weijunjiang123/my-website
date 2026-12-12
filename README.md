@@ -31,19 +31,22 @@ reduced motion preferences pause its animation by default.
 
 The skatepark uses Three.js with local procedural models. Choose a scene, click
 a prop then the ground to place it, or drag props into position. Select a prop to
-rotate (`R`), delete (`Delete`), or undo (`Z`). The 44 × 36 street park accepts up
+rotate (`R`), delete (`Delete`), or undo (`Z`). Dragging snaps to the grid on
+release. Press `Esc` mid-drag to cancel. The 44 × 36 street park accepts up
 to 48 props. Each stairs group includes a rear entry bank, a six-metre elevated
 run-up, six steps, and (optionally) a sloping handrail over the steps.
 
 Ride with `WASD` or the arrow keys, jump with `Space`, kickflip with `J`,
-and heelflip with `K`. `R` returns the board to the rear bank. Flip inputs
+and heelflip with `K`. `R` returns the board to its starting point. Hold a turn
+to lean into a carve. Faster turns lose speed from wheel scrub. Press `Space`
+within 100 ms before landing to queue another ollie on contact. Flip inputs
 lift the nose before rolling the deck and keep the board on its flight path.
 Jump roughly along a rail or ledge and land close to it to start a grind.
 The board eases into alignment on contact. Press a direction again or jump
 to leave the grind. Touch screens provide the same actions.
 
-The small `?` explains timing and approach without filling the playfield with
-controls. Indoor walls and columns fade when they obscure the board. Layouts
+The `?` panel pauses the ride and explains timing and approach. Press `Esc`
+to resume. Indoor walls and columns fade when they obscure the board. Layouts
 remain in page memory; nothing is uploaded or saved. Run movement/contact
 regressions with `npm run test:skate`.
 

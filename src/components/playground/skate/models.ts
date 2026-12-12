@@ -21,12 +21,6 @@ import {
  * Factories own every geometry, material, and procedural texture they create.
  * The scene/renderer owns illumination, cameras, shadows, and animation.
  */
-const COLORS = {
-  concrete: '#bdbbc0', cap: '#e6e3e5', metal: '#818693', darkMetal: '#525963',
-  wood: '#f0d0a5', woodEdge: '#d4ae7d',
-  indigo: '#5d59cc', grip: '#303344', ivory: '#eee7d5', silver: '#aab0b8',
-};
-
 const material = (color: THREE.ColorRepresentation, roughness = .78, metalness = 0) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness });
 
@@ -644,9 +638,17 @@ export function createSkateboard(): THREE.Group {
   const bushings = material('#655246', .78);
   const rubber = material('#383a35', .91);
 
-  group.add(mesh(deckSurface(thickness / 2), grip, 'matte-grip-deck'));
-  group.add(mesh(deckSurface(-thickness / 2, true), underside, 'satin-deck-underside'));
-  group.add(deckPly());
+  // Let the deck lean around the bushings while all four wheels stay planted.
+  const deckPivot = new THREE.Group();
+  deckPivot.position.y = BOARD_CLEARANCE;
+  const deck = new THREE.Group();
+  deck.position.y = -BOARD_CLEARANCE;
+  deckPivot.add(deck);
+  group.add(deckPivot);
+  const trucks: THREE.Group[] = [];
+  deck.add(mesh(deckSurface(thickness / 2), grip, 'matte-grip-deck'));
+  deck.add(mesh(deckSurface(-thickness / 2, true), underside, 'satin-deck-underside'));
+  deck.add(deckPly());
 
   const tireGeometry = new THREE.LatheGeometry([
     new THREE.Vector2(.0117, -wheelHalfWidth + .0018), new THREE.Vector2(.014, -wheelHalfWidth),
@@ -674,6 +676,7 @@ export function createSkateboard(): THREE.Group {
     truck.rotation.y = side > 0 ? 0 : Math.PI;
     truck.position.z = side * mountZ;
     group.add(truck);
+    trucks.push(truck);
 
     roundedBox(truck, [.114, .012, .109], [0, BOARD_CLEARANCE - .006, 0], aluminum, .0028, 'four-hole-baseplate');
     const pivotSeat = new THREE.Vector3(0, BOARD_CLEARANCE - .007, .048);
@@ -724,11 +727,13 @@ export function createSkateboard(): THREE.Group {
       for (const offset of [-.04, .04]) {
         const boltZ = side * (mountZ + offset);
         const y = deckCenterHeight(x, boltZ) + thickness / 2;
-        cylinder(group, .0047, .0014, [x, y, boltZ], steel, 'y', 12).name = 'flush-mounting-bolt';
+        cylinder(deck, .0047, .0014, [x, y, boltZ], steel, 'y', 12).name = 'flush-mounting-bolt';
       }
     }
   }
   group.userData.wheels = wheels;
+  group.userData.trucks = trucks;
+  group.userData.deckPivot = deckPivot;
   return group;
 }
 

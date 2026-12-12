@@ -46,11 +46,23 @@ const projects = getProjects(lang);
       }
     };
 
-    section.addEventListener('pointerover', (event) => {
-      if (event.pointerType === 'touch' || preview?.contains(document.activeElement)) return;
+    section.addEventListener('pointermove', (event) => {
+      if (stacked.matches || event.pointerType === 'touch' || preview?.contains(document.activeElement)) return;
       const button = event.target.closest?.('[data-project-index]');
-      if (!button || !section.contains(button) || button.contains(event.relatedTarget)) return;
+      if (!button || !section.contains(button) || button.classList.contains('is-active')) return;
       activate(button);
+    });
+    section.addEventListener('keydown', (event) => {
+      const button = event.target.closest?.('[data-project-index]');
+      if (!button || event.ctrlKey || event.metaKey || event.altKey) return;
+      const rows = Array.from(section.querySelectorAll('[data-project-index]'));
+      const index = rows.indexOf(button);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 :
+        event.key === 'ArrowDown' ? (index + 1) % rows.length :
+        event.key === 'ArrowUp' ? (index + rows.length - 1) % rows.length : -1;
+      if (next < 0) return;
+      event.preventDefault();
+      rows[next].focus();
     });
     section.addEventListener('click', (event) => {
       const button = event.target.closest?.('[data-project-index]');

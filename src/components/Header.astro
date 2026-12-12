@@ -58,6 +58,9 @@ const alternate = lang === 'en' ? 'zh' : 'en';
       });
     });
   });
+  document.addEventListener('focusin', (event) => {
+    if (mobileMenu?.open && event.target instanceof Node && !mobileMenu.contains(event.target)) mobileMenu.open = false;
+  });
   document.addEventListener('click', (event) => {
     if (mobileMenu?.open && event.target instanceof Node && !mobileMenu.contains(event.target)) mobileMenu.removeAttribute('open');
   });
