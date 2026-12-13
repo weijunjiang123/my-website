@@ -1497,3 +1497,91 @@ test("substeps agree across frame sizes and invalid or very large frame times st
       Math.abs(first.state.z) <= PARK_SIZE.depth / 2 - 0.3,
   );
 });
+
+test("carving loads progressively, reverses continuously and relaxes after release", () => {
+  const sim = new SkateSimulation([]);
+  sim.state.speed = 4;
+  sim.step(1 / 120, steer(1));
+  const first = sim.state.carve;
+  assert.ok(first > 0 && first < 0.25);
+  advance(sim, 0.2, steer(1));
+  assert.ok(sim.state.carve > 0.9);
+  sim.step(1 / 120, steer(-1));
+  assert.ok(sim.state.carve > 0 && sim.state.carve < 0.9);
+  advance(sim, 0.2, steer(-1));
+  assert.ok(sim.state.carve < -0.9);
+  advance(sim, 0.35);
+  near(sim.state.carve, 0, 0.001);
+  sim.reset();
+  near(sim.state.carve, 0);
+});
+
+test("full-speed carves limit lateral acceleration and scrub more speed than straight coasting", () => {
+  const straight = new SkateSimulation([]);
+  straight.state.speed = 6.6;
+  advance(straight, 0.5);
+  for (const side of [-1, 1]) {
+    const sim = new SkateSimulation([]);
+    sim.state.speed = 6.6;
+    for (let i = 0; i < 60; i++) {
+      const { heading, speed } = sim.state;
+      sim.step(1 / 120, steer(side));
+      const yaw = angularDelta(heading, sim.state.heading) * 120;
+      assert.ok(yaw * side > 0 && Math.abs(yaw * speed) <= 10.501);
+    }
+    assert.ok(sim.state.speed < straight.state.speed - 0.2);
+  }
+});
+
+test("a buffered ollie waits for wheel contact, fires once and never boosts midair speed", () => {
+  const sim = new SkateSimulation([]);
+  sim.jump("kickflip");
+  lift(sim);
+  for (let i = 0; i < 120 && (sim.state.vy >= 0 || sim.state.y > 0.35); i++)
+    sim.step(1 / 120, coast);
+  assert.ok(sim.state.vy < 0 && sim.state.y > 0);
+  const vy = sim.state.vy;
+  sim.jump();
+  sim.jump();
+  near(sim.state.vy, vy);
+  assert.equal(sim.state.popCount, 1);
+  advance(sim, 0.06);
+  assert.equal(sim.state.landingCount, 1);
+  assert.ok(sim.state.impactSpeed > 5);
+  advance(sim, 0.15);
+  assert.equal(sim.state.popCount, 2);
+  advance(sim, 1.2);
+  assert.equal(sim.state.popCount, 2);
+  assert.equal(sim.state.landingCount, 2);
+});
+
+test("early taps expire and a reset cancels the pending jump and impact", () => {
+  const sim = new SkateSimulation([]);
+  sim.jump();
+  advance(sim, 0.6);
+  assert.ok(sim.state.vy < 0);
+  sim.jump();
+  advance(sim, 0.6);
+  assert.equal(sim.state.popCount, 1);
+  assert.ok(sim.state.grounded);
+  sim.jump();
+  advance(sim, 0.82);
+  sim.jump();
+  sim.reset();
+  advance(sim, 0.3);
+  assert.equal(sim.state.popCount, 0);
+  assert.equal(sim.state.landingCount, 0);
+  near(sim.state.impactSpeed, 0);
+});
+
+test("landing feedback follows impact speed, independently of render frequency", () => {
+  const drop = (height, fps) => {
+    const sim = new SkateSimulation([]);
+    Object.assign(sim.state, { grounded: false, y: height });
+    advance(sim, 0.75, coast, 1 / fps);
+    assert.equal(sim.state.landingCount, 1);
+    return sim.state.impactSpeed;
+  };
+  assert.ok(drop(0.2, 60) < drop(1, 60));
+  near(drop(1.4, 30), drop(1.4, 120));
+});

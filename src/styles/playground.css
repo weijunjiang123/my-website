@@ -3,20 +3,25 @@
 .play-header { height: 5rem; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #b8b8bb; }
 .play-header .brand { font-size: 2.6rem; }
 .play-header nav { display: flex; gap: 2.4rem; font-size: 1rem; font-weight: 500; align-items: center; }
+.play-header nav a, .experiment-bottom a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.play-page :is(a, button):active { opacity: .72; }
+:lang(zh-CN):is(.play-intro h1, .experiment-heading h1, .experiment-link h2) { letter-spacing: -.018em; line-height: 1.32; }
 .play-header a:not(.brand):hover, .play-footer a:hover, .experiment-bottom a:hover { color: var(--accent); }
 .play-page main { flex: 1; }
 .play-intro { display: flex; align-items: center; justify-content: space-between; gap: 3rem; padding-block: clamp(3rem,4vw,4.2rem) 2.8rem; }
-.play-intro h1 { font-size: clamp(2.6rem,5.1vw,4.7rem); line-height: 1.25; letter-spacing: -.06em; font-weight: 680; margin: 0; }
+.play-intro h1 { font-size: clamp(2.6rem,5.1vw,4.7rem); line-height: 1.25; letter-spacing: -.046em; font-weight: 680; margin: 0; }
 .play-intro h1 span { color: var(--accent); }
 .play-intro p { width: 31%; margin: 1.1rem 0 0; font-size: clamp(.95rem,1.55vw,1.25rem); line-height: 1.75; color: var(--muted); }
 .experiment-collection { display: grid; grid-template-columns: 1fr 1fr; column-gap: 3.5rem; row-gap: 3.7rem; padding-bottom: 2.5rem; }
 .experiment-link { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 1.25rem; min-width: 0; border-top: 1px solid #a6a6ad; padding-top: 1.5rem; }
 .experiment-featured { grid-column: 1 / -1; background: var(--play-lilac); border: 0; border-radius: .65rem; overflow: hidden; min-height: 300px; padding: 2.2rem 2.5rem; }
-.experiment-copy { z-index: 1; position: relative; flex-shrink: 0; }
+.experiment-copy { z-index: 1; position: relative; min-width: 0; text-wrap: pretty; }
 .experiment-number { font: 400 1rem var(--mono); color: var(--muted); }
 .experiment-link h2 { font-size: clamp(1.6rem,2.4vw,2.25rem); font-weight: 640; margin: .6rem 0 .55rem; letter-spacing: -.045em; }
 .experiment-link p { margin: 0; color: var(--muted); font-size: 1.05rem; line-height: 1.6; max-width: 24em; }
 .experiment-cta { display: inline-flex; align-items: center; gap: .5rem; color: var(--accent); font-size: 1rem; font-weight: 600; margin-top: 1.75rem; }
+.experiment-cta > span, .experiment-bottom a > span, .play-header nav a > span { font-family: var(--mono), var(--sans-cjk); }
+.experiment-bottom a > span, .play-header nav a > span { margin-inline-start: .35em; }
 .experiment-cta > span { transition: transform 200ms ease; }
 .experiment-link:hover .experiment-cta > span { transform: translate(3px,-3px); }
 .experiment-link:focus-visible { outline-offset: 8px; }
@@ -44,7 +49,7 @@
 .experiment-heading h1 span { color: var(--accent); }
 .experiment-heading p { margin: 0; max-width: 27em; color: var(--muted); line-height: 1.7; font-size: .9rem; }
 .play-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
-.play-button { appearance: none; background: transparent; border: 1px solid #d2d2d9; padding: .7rem 1.05rem; border-radius: .4rem; font: 500 .82rem/1.4 var(--sans),var(--sans-cjk); cursor: pointer; transition: background 160ms ease, border-color 160ms ease; }
+.play-button { appearance: none; background: transparent; border: 1px solid #d2d2d9; min-height: 2.75rem; padding: .7rem 1.05rem; border-radius: .4rem; font: 500 .82rem/1.4 var(--sans),var(--sans-cjk); cursor: pointer; transition: background 160ms ease, border-color 160ms ease; }
 .play-button:hover { background: #ededf3; border-color: #aaaab7; }
 .play-button-primary { background: var(--accent); color: white; border-color: var(--accent); }
 .play-button-primary:hover { background: #4a4bc9; border-color: #4a4bc9; }
@@ -81,7 +86,7 @@
   .experiment-link p { max-width: 13em; }
   .experiment-number { font-size: .8rem; }
   .experiment-cta { margin-top: 1rem; font-size: .8rem; }
-  .play-footer { font-size: .5rem; }
+  .play-footer { font-size: .65rem; }
   .experiment-heading { flex-direction: column; align-items: flex-start; gap: 1rem; padding-block: 2.5rem 1.6rem; }
   .experiment-heading p { font-size: .83rem; }
   .experiment-bottom { font-size: .7rem; margin-block: 1.5rem 2rem; }

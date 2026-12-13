@@ -8,7 +8,7 @@ import {
   createSkateboard,
   disposeObject,
 } from "./models";
-import { SkateSimulation, type SimulationInput } from "./physics";
+import { MAX_TRUCK_ANGLE, SkateSimulation, type SimulationInput } from "./physics";
 import { createPlazaSky, PLAZA_HORIZON, PLAZA_SUN } from "./plaza";
 import { SkateAudio } from "./audio";
 import { createThumbnails } from "./thumbnails";
@@ -31,15 +31,7 @@ import {
   type PropKind,
 } from "./types";
 
-export type Telemetry = {
-  x: number;
-  z: number;
-  y: number;
-  speed: number;
-  grounded: boolean;
-  action: string;
-  grinding: boolean;
-};
+export type Telemetry = { kmh: number; action: string };
 type Callbacks = {
   onLayout: (props: ParkProp[], canUndo: boolean) => void;
   onSelect: (id: string | null) => void;
@@ -145,7 +137,7 @@ export class SkateEngine {
   private placement: PropKind | null = null;
   private selected: string | null = "table-1";
   private keys = input();
-  private keyboardKeys = input();
+  private heldKeys = new Set<string>();
   private touchKeys = new Map<keyof SimulationInput, Set<number>>();
   private ray = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
@@ -167,6 +159,7 @@ export class SkateEngine {
   private occlusionFrame = 0;
   private drag: {
     id: string;
+    pointerId: number;
     offsetX: number;
     offsetZ: number;
     before: ParkProp[];
@@ -178,7 +171,17 @@ export class SkateEngine {
   private followLift = 0;
   private followCenter = new THREE.Vector3();
   private followTarget = new THREE.Vector3();
-  private lastGrounded = true;
+  private followVelocity = 0;
+  private followPace = 0;
+  private landingVelocity = 0;
+  private landingOffset = 0;
+  private lastLanding = 0;
+  private lastKmh = -1;
+  private lastAction = "";
+  private reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  private dirty = true;
+  private lastDraw = 0;
+  private paused = false;
   private lastPopCount = 0;
   private lastGrinding: string | null = null;
 
@@ -226,7 +229,8 @@ export class SkateEngine {
     this.camera.lookAt(this.buildTarget);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.target.copy(this.buildTarget);
-    this.controls.enableDamping = true;
+    this.controls.enableDamping = !this.reducedMotion.matches;
+    this.controls.addEventListener("change", this.invalidate);
     this.controls.dampingFactor = 0.12;
     this.controls.minDistance = 10;
     this.controls.maxDistance = 78;
@@ -267,6 +271,7 @@ export class SkateEngine {
     this.callbacks.onSelect(this.selected);
     this.emitLayout();
 
+    canvas.addEventListener("blur", this.blur);
     canvas.addEventListener("pointerdown", this.pointerDown, true);
     canvas.addEventListener("pointermove", this.pointerMove);
     canvas.addEventListener("pointerup", this.pointerUp);
@@ -284,7 +289,10 @@ export class SkateEngine {
     this.frame = requestAnimationFrame(this.animate);
   }
 
+  private invalidate = () => { this.dirty = true; };
+
   private emitLayout() {
+    this.invalidate();
     this.callbacks.onLayout(clone(this.props), this.history.length > 0);
   }
   private saveHistory(props = this.props) {
@@ -309,6 +317,7 @@ export class SkateEngine {
   }
 
   private updateSelection() {
+    this.invalidate();
     for (const child of [...this.selection.children]) {
       this.selection.remove(child);
       disposeObject(child);
@@ -360,6 +369,7 @@ export class SkateEngine {
   }
 
   private updateProjection() {
+    this.invalidate();
     this.camera.fov = this.mode === "play" && this.camera.aspect < 1 ? 46 : 40;
     this.camera.updateProjectionMatrix();
     // The narrow build view pulls the camera back to fit the park horizontally.
@@ -411,6 +421,7 @@ export class SkateEngine {
   }
 
   setPlacement(kind: PropKind | null) {
+    this.invalidate();
     if (this.mode !== "build") return;
     if (this.ghost) {
       this.scene.remove(this.ghost);
@@ -452,6 +463,7 @@ export class SkateEngine {
       rotation: this.ghost.rotation.y,
     });
     this.ghost.position.set(prop.x, 0.025, prop.z);
+    this.invalidate();
   }
 
   placeAt(clientX: number, clientY: number) {
@@ -487,6 +499,7 @@ export class SkateEngine {
   rotateSelected() {
     if (this.mode !== "build") return;
     if (this.ghost) {
+      this.invalidate();
       this.ghost.rotation.y += Math.PI / 2;
       return;
     }
@@ -646,7 +659,8 @@ export class SkateEngine {
   setMode(mode: ParkMode) {
     if (this.mode === mode) return;
     this.clearControls();
-    this.drag = null;
+    this.paused = false;
+    this.finishDrag(false);
     this.setPlacement(null);
     if (mode === "play") {
       this.buildPosition.copy(this.camera.position);
@@ -669,6 +683,11 @@ export class SkateEngine {
     this.lastTime = 0;
   }
 
+  setPaused(paused: boolean) {
+    this.paused = paused;
+    if (paused) this.blur();
+  }
+
   setSound(enabled: boolean) {
     this.audio.setEnabled(enabled);
   }
@@ -681,14 +700,22 @@ export class SkateEngine {
   private syncMovement() {
     for (const key of ["forward", "backward", "left", "right"] as const)
       this.keys[key] =
-        this.keyboardKeys[key] || !!this.touchKeys.get(key)?.size;
+        !!this.touchKeys.get(key)?.size;
+    for (const code of this.heldKeys) {
+      const key = this.controlKey(code);
+      if (key) this.keys[key] = true;
+    }
   }
   private clearControls() {
-    this.keyboardKeys = input();
+    this.heldKeys.clear();
     this.touchKeys.clear();
     this.syncMovement();
   }
   private resetSimulation() {
+    this.lastLanding = this.lastPopCount = this.telemetryTime = 0;
+    this.lastGrinding = null;
+    this.lastKmh = -1;
+    this.landingVelocity = this.landingOffset = 0;
     const selected = this.props.find((prop) => prop.id === this.selected);
     const edge = selected?.kind === "ledge" || selected?.kind === "manualpad" || selected?.kind === "table";
     const rail = selected?.kind === "rail" || selected?.kind === "flatbar";
@@ -734,6 +761,7 @@ export class SkateEngine {
     });
   }
   setControl(key: keyof SimulationInput, pressed: boolean, pointerId = 0) {
+    if (this.paused) return;
     const pointers = this.touchKeys.get(key) ?? new Set<number>();
     if (pressed) pointers.add(pointerId);
     else pointers.delete(pointerId);
@@ -746,13 +774,13 @@ export class SkateEngine {
     this.syncMovement();
   }
   jump(trick: "ollie" | "kickflip" | "heelflip" = "ollie") {
-    if (this.mode !== "play") return;
+    if (this.mode !== "play" || this.paused) return;
     this.simulation.jump(trick);
     void this.audio.unlock();
   }
 
   private pointerDown = (event: PointerEvent) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || this.drag || this.paused) return;
     this.canvas.focus({ preventScroll: true });
     if (this.mode === "play") {
       void this.audio.unlock();
@@ -790,6 +818,7 @@ export class SkateEngine {
     event.stopImmediatePropagation();
     this.drag = {
       id: prop.id,
+      pointerId: event.pointerId,
       offsetX: prop.x - point.x,
       offsetZ: prop.z - point.z,
       before: clone(this.props),
@@ -805,17 +834,18 @@ export class SkateEngine {
       this.previewPlacement(event.clientX, event.clientY);
       return;
     }
-    if (!this.drag) return;
+    if (this.drag?.pointerId !== event.pointerId) return;
     const point = this.project(event.clientX, event.clientY);
     if (!point) return;
     const prop = this.props.find((item) => item.id === this.drag?.id);
     if (!prop) return;
     const next = clampProp({
       ...prop,
-      x: Math.round((point.x + this.drag.offsetX) * 2) / 2,
-      z: Math.round((point.z + this.drag.offsetZ) * 2) / 2,
+      x: point.x + this.drag.offsetX,
+      z: point.z + this.drag.offsetZ,
     });
     if (next.x === prop.x && next.z === prop.z) return;
+    this.invalidate();
     this.drag.moved = true;
     Object.assign(prop, next);
     this.propObjects.get(prop.id)?.position.set(prop.x, 0, prop.z);
@@ -823,18 +853,38 @@ export class SkateEngine {
   };
 
   private pointerUp = (event: PointerEvent) => {
-    if (this.drag?.moved) {
-      this.saveHistory(this.drag.before);
-      this.simulation.setProps(this.props);
-      this.emitLayout();
-    }
-    this.drag = null;
-    this.controls.enabled = this.mode === "build";
-    this.canvas.style.cursor =
-      this.mode === "play" ? "default" : this.placement ? "copy" : "grab";
-    if (this.canvas.hasPointerCapture(event.pointerId))
-      this.canvas.releasePointerCapture(event.pointerId);
+    if (event.pointerId === this.drag?.pointerId)
+      this.finishDrag(event.type === "pointerup");
   };
+
+  // Track the grab offset continuously. Snap only on release and roll back
+  // interrupted gestures without leaving a phantom edit in undo history.
+  private finishDrag(commit: boolean) {
+    const drag = this.drag;
+    if (!drag) return;
+    this.drag = null;
+    const prop = this.props.find(item => item.id === drag.id);
+    const before = drag.before.find(item => item.id === drag.id);
+    if (drag.moved && prop && before) {
+      const snapped = commit ? clampProp({
+        ...prop, x: Math.round(prop.x * 2) / 2, z: Math.round(prop.z * 2) / 2,
+      }) : before;
+      Object.assign(prop, snapped);
+      this.propObjects.get(prop.id)?.position.set(prop.x, 0, prop.z);
+      this.selection.position.set(prop.x, 0.018, prop.z);
+      this.invalidate();
+      if (prop.x !== before.x || prop.z !== before.z) {
+        this.saveHistory(drag.before);
+        this.simulation.setProps(this.props);
+        this.emitLayout();
+      }
+    }
+    this.controls.enabled = this.mode === "build";
+    this.canvas.style.cursor = this.placement ? "copy" : "grab";
+    if (this.canvas.hasPointerCapture(drag.pointerId))
+      this.canvas.releasePointerCapture(drag.pointerId);
+  }
+
   private preventContext = (event: Event) => event.preventDefault();
 
   private keyDown = (event: KeyboardEvent) => {
@@ -847,7 +897,11 @@ export class SkateEngine {
       event.target instanceof HTMLTextAreaElement
     )
       return;
-    if (document.activeElement !== this.canvas) return;
+    if (document.activeElement !== this.canvas || this.paused) return;
+    if (this.drag) {
+      if (event.code === "Escape") this.finishDrag(false);
+      return;
+    }
     if (this.mode === "build") {
       if (event.code === "Escape") {
         this.setPlacement(null);
@@ -894,7 +948,7 @@ export class SkateEngine {
     const key = this.controlKey(event.code);
     if (key) {
       event.preventDefault();
-      this.keyboardKeys[key] = true;
+      this.heldKeys.add(event.code);
       this.syncMovement();
       if (!event.repeat) void this.audio.unlock();
     }
@@ -928,11 +982,12 @@ export class SkateEngine {
   private keyUp = (event: KeyboardEvent) => {
     const key = this.controlKey(event.code);
     if (key) {
-      this.keyboardKeys[key] = false;
+      this.heldKeys.delete(event.code);
       this.syncMovement();
     }
   };
   private blur = () => {
+    this.finishDrag(false);
     this.clearControls();
     this.audio.rolling(0, false, false);
   };
@@ -951,33 +1006,60 @@ export class SkateEngine {
     if (this.destroyed) return;
     this.frame = requestAnimationFrame(this.animate);
     const firstFrame = this.lastTime === 0;
-    const dt = this.lastTime
+    // Keep the clock current, but freeze the camera, wheels and sound with the board.
+    if (this.paused && !firstFrame && !this.dirty) {
+      this.lastTime = time;
+      return;
+    }
+    const dt = this.paused ? 0 : this.lastTime
       ? Math.min((time - this.lastTime) / 1000, 0.05)
       : 1 / 60;
     this.lastTime = time;
     const state = this.simulation.state;
     if (this.mode === "play") {
-      this.simulation.step(dt, this.keys);
+      if (!this.paused) this.simulation.step(dt, this.keys);
       if (state.popCount > this.lastPopCount) this.audio.pop();
       this.lastPopCount = state.popCount;
-      if (!this.lastGrounded && state.grounded) {
-        this.audio.pop(true);
+      if (state.landingCount !== this.lastLanding) {
+        this.lastLanding = state.landingCount;
+        const strength = Math.min(state.impactSpeed / 7, 1);
+        this.audio.pop(true, 0.2 + 0.8 * strength);
+        this.landingVelocity = -2.8 * strength;
       }
       if (state.grind && this.lastGrinding !== state.grind.propId)
         this.audio.pop(true);
-      this.audio.rolling(state.speed, state.grounded, !!state.grind);
-      this.lastGrounded = state.grounded;
+      if (!this.paused) this.audio.rolling(state.speed, state.grounded, !!state.grind);
       this.lastGrinding = state.grind?.propId ?? null;
       const narrow = this.camera.aspect < 1;
-      const pace = Math.min(Math.abs(state.speed) / 7.5, 1);
+      const reduce = this.reducedMotion.matches;
+      const speedRatio = Math.min(Math.abs(state.speed) / 7.5, 1);
+      const pace = this.followPace = firstFrame ? speedRatio :
+        THREE.MathUtils.damp(this.followPace, speedRatio, 7, dt);
       const plaza = this.theme === "plaza";
       const side = narrow ? 1.62 : plaza ? 3 : 3.3;
-      const followDistance = (narrow ? 5.2 : plaza ? 4.2 : 4.6) + 0.7 * pace;
+      const followDistance = (narrow ? 5.2 : plaza ? 4.2 : 4.6) + (reduce ? 0 : 0.7 * pace);
       const turn = state.travelHeading - this.followHeading;
       const headingDelta = Math.atan2(Math.sin(turn), Math.cos(turn));
-      this.followHeading = firstFrame
-        ? state.travelHeading
-        : this.followHeading + headingDelta * (1 - Math.exp(-4.5 * dt));
+      // Exact critically damped spring, following the shortest arc across ±π.
+      // Preserve angular velocity through direction changes, but never through reset.
+      if (firstFrame) {
+        this.followHeading = state.travelHeading;
+        this.followVelocity = 0;
+      } else if (!this.paused) {
+        const rate = 11;
+        const decay = Math.exp(-rate * dt);
+        const impulse = this.followVelocity - rate * headingDelta;
+        this.followHeading += headingDelta + (impulse * dt - headingDelta) * decay;
+        this.followVelocity = (this.followVelocity - rate * impulse * dt) * decay;
+      }
+      if (reduce) {
+        this.landingOffset = this.landingVelocity = 0;
+      } else if (!this.paused) {
+        const impulse = this.landingVelocity + 16 * this.landingOffset;
+        const decay = Math.exp(-16 * dt);
+        this.landingOffset = (this.landingOffset + impulse * dt) * decay;
+        this.landingVelocity = (this.landingVelocity - 16 * impulse * dt) * decay;
+      }
       const blend = firstFrame ? 1 : 1 - Math.exp(-7 * dt);
       this.followCenter.x += (state.x - this.followCenter.x) * blend;
       this.followCenter.y +=
@@ -988,7 +1070,7 @@ export class SkateEngine {
         z = Math.cos(this.followHeading);
       this.camera.position.set(
         this.followCenter.x - x * followDistance - z * side,
-        this.followCenter.y + (narrow ? 2.8 : plaza ? 2.12 : 2.3) + 0.16 * pace,
+        this.followCenter.y + (narrow ? 2.8 : plaza ? 2.12 : 2.3) + (reduce ? 0 : 0.16 * pace + this.landingOffset),
         this.followCenter.z - z * followDistance + x * side,
       );
       const lookAhead = 0.8 + (narrow ? 0.9 : 1.45) * pace;
@@ -1017,10 +1099,23 @@ export class SkateEngine {
         : Math.max(clearance, this.followLift * Math.exp(-7 * dt));
       position.y += this.followLift;
       this.camera.lookAt(this.followTarget);
-    } else this.controls.update();
+    } else {
+      this.controls.enableDamping = !this.reducedMotion.matches;
+      this.controls.dampingFactor = 1 - Math.pow(0.88, 60 * dt);
+      this.controls.update();
+      // Still renders occasionally for asynchronously loaded surface maps.
+      if (!firstFrame && !this.dirty && time - this.lastDraw < 500) return;
+    }
+    this.dirty = false;
+    this.lastDraw = time;
     this.boardRoot.position.set(state.x, state.y, state.z);
     this.boardRoot.rotation.set(state.pitch, state.heading, state.roll, "YXZ");
     this.flipPivot.rotation.z = state.flipAngle;
+    const { deckPivot, trucks } = this.boardModel.userData;
+    const lean = state.carve * Math.min(1, Math.abs(state.speed) / 2) * Math.sign(state.speed);
+    deckPivot.rotation.z = -lean * 0.12;
+    trucks[0].rotation.y = lean * MAX_TRUCK_ANGLE;
+    trucks[1].rotation.y = Math.PI - lean * MAX_TRUCK_ANGLE;
     const ground = this.simulation.surfaceAt(state.x, state.z);
     const proximity = state.y - ground.height;
     const shadow = this.boardContactShadow;
@@ -1051,7 +1146,7 @@ export class SkateEngine {
         SKATEBOARD.wheelRadius;
     this.revealRider();
     this.renderer.render(this.scene, this.camera);
-    if (time - this.telemetryTime > 80) {
+    if (this.mode === "play" && (firstFrame || time - this.telemetryTime >= 50)) {
       this.telemetryTime = time;
       this.canvas.dataset.playerX = state.x.toFixed(2);
       this.canvas.dataset.playerZ = state.z.toFixed(2);
@@ -1064,15 +1159,13 @@ export class SkateEngine {
       this.canvas.dataset.pitch = state.pitch.toFixed(2);
       this.canvas.dataset.heading = state.heading.toFixed(2);
       this.canvas.dataset.travelHeading = state.travelHeading.toFixed(2);
-      this.callbacks.onTelemetry({
-        x: state.x,
-        z: state.z,
-        y: state.y,
-        speed: state.speed,
-        grounded: state.grounded,
-        action: state.trickTime > 0 ? state.trickName : "",
-        grinding: !!state.grind,
-      });
+      const kmh = Math.round(Math.abs(state.speed) * 3.6);
+      const action = state.trickTime > 0 ? state.trickName : "";
+      if (kmh !== this.lastKmh || action !== this.lastAction) {
+        this.callbacks.onTelemetry({ kmh, action });
+        this.lastKmh = kmh;
+        this.lastAction = action;
+      }
     }
   };
 
@@ -1081,8 +1174,10 @@ export class SkateEngine {
     this.destroyed = true;
     cancelAnimationFrame(this.frame);
     this.resizeObserver.disconnect();
+    this.controls.removeEventListener("change", this.invalidate);
     this.controls.dispose();
     this.audio.destroy();
+    this.canvas.removeEventListener("blur", this.blur);
     this.canvas.removeEventListener("pointerdown", this.pointerDown, true);
     this.canvas.removeEventListener("pointermove", this.pointerMove);
     this.canvas.removeEventListener("pointerup", this.pointerUp);

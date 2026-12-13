@@ -29,15 +29,7 @@ import { skateCopy } from "./skate/copy";
 import "./SkatePark.css";
 
 const THEMES: ParkTheme[] = ["plaza", "warehouse", "rooftop"];
-const EMPTY: Telemetry = {
-  x: -5,
-  z: 0.3,
-  y: 0,
-  speed: 0,
-  grounded: true,
-  action: "",
-  grinding: false,
-};
+const EMPTY: Telemetry = { kmh: 0, action: "" };
 type Locale = "en" | "zh";
 type TouchAction = keyof SimulationInput | Trick;
 type TouchPress = {
@@ -164,12 +156,20 @@ export default function SkatePark({ lang }: { lang: Locale }) {
     };
   }, [mode, touch]);
 
+  function showHelp(open: boolean) {
+    clearTouches();
+    engine.current?.setPaused(open);
+    setHelpOpen(open);
+    if (!open) canvas.current?.focus({ preventScroll: true });
+  }
+
   function switchMode() {
     if (!ready || !physicsReady) return;
     const next = mode === "build" ? "play" : "build";
     clearTouches();
     engine.current?.setMode(next);
     setMode(next);
+    setTelemetry(EMPTY);
     if (next === "build") setImmersive(false);
     setHasFocus(true);
     setNotice("");
@@ -179,7 +179,7 @@ export default function SkatePark({ lang }: { lang: Locale }) {
     if (!ready || !physicsReady) return;
     clearTouches();
     if (mode === "build") switchMode();
-    setHelpOpen(false);
+    if (helpOpen) showHelp(false);
     setImmersive(!immersive);
     canvas.current?.focus({ preventScroll: true });
   }
@@ -210,7 +210,7 @@ export default function SkatePark({ lang }: { lang: Locale }) {
   }
 
   function startTouch(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || !(event.target instanceof Element)) return;
+    if (helpOpen || event.button !== 0 || !(event.target instanceof Element)) return;
     const pad = event.target.closest("[data-pad]");
     if (!pad || !event.target.closest("button[data-control]")) return;
     event.preventDefault();
@@ -234,8 +234,7 @@ export default function SkatePark({ lang }: { lang: Locale }) {
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         if (helpOpen) {
-          setHelpOpen(false);
-          canvas.current?.focus({ preventScroll: true });
+          showHelp(false);
         } else if (immersive) toggleImmersive();
       }}
     >
@@ -439,7 +438,7 @@ export default function SkatePark({ lang }: { lang: Locale }) {
           {mode === "play" && (
             <div className="skate-ride-hud">
               <div className="skate-speed">
-                <strong>{Math.round(Math.abs(telemetry.speed) * 3.6)}</strong>
+                <strong>{telemetry.kmh}</strong>
                 <span>km/h</span>
               </div>
               {telemetry.action && (
@@ -468,7 +467,7 @@ export default function SkatePark({ lang }: { lang: Locale }) {
               </button>
             </div>
           )}
-          {mode === "play" && !hasFocus && (
+          {mode === "play" && !hasFocus && !helpOpen && (
             <button
               type="button"
               className="skate-focus-hint"
@@ -483,16 +482,14 @@ export default function SkatePark({ lang }: { lang: Locale }) {
             </div>
           )}
           {helpOpen && (
-            <section className="skate-help" aria-label={t.help}>
+            <section className="skate-help" aria-label={t.help} id="skate-help">
               <div>
-                <strong>{t.help}</strong>
+                <strong>{t.help} · {t.paused}</strong>
                 <button
                   type="button"
                   aria-label={lang === "zh" ? "关闭按键说明" : "Close controls"}
-                  onClick={() => {
-                    setHelpOpen(false);
-                    canvas.current?.focus({ preventScroll: true });
-                  }}
+                  autoFocus
+                  onClick={() => showHelp(false)}
                 >
                   <X size={16} />
                 </button>
@@ -505,6 +502,7 @@ export default function SkatePark({ lang }: { lang: Locale }) {
         </div>
         {mode === "play" && (
           <div
+            inert={helpOpen}
             ref={touchControls}
             className="skate-touch-controls"
             role="group"
@@ -628,10 +626,8 @@ export default function SkatePark({ lang }: { lang: Locale }) {
               className="skate-help-toggle"
               aria-label={t.help}
               aria-expanded={helpOpen}
-              onClick={() => {
-                setHelpOpen(!helpOpen);
-                if (helpOpen) canvas.current?.focus({ preventScroll: true });
-              }}
+              aria-controls={helpOpen ? "skate-help" : undefined}
+              onClick={() => showHelp(!helpOpen)}
             >
               <CircleHelp size={19} />
             </button>

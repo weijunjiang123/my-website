@@ -89,6 +89,9 @@ export type SkateState = {
   trickName: string;
   trickTime: number;
   popCount: number;
+  carve: number;
+  landingCount: number;
+  impactSpeed: number;
   grind: GrindState | null;
   distance: number;
 };
@@ -128,6 +131,9 @@ const SUBSTEP = 1 / 120,
   FLAT_RAIL_ALIGNMENT = Math.cos(Math.PI / 5),
   LEDGE_ALIGNMENT = Math.cos(Math.PI / 5.5);
 const POP_WINDUP = 0.064;
+const POP_BUFFER = 0.10;
+export const MAX_TRUCK_ANGLE = 0.17;
+const MAX_LATERAL_ACCELERATION = 10.5;
 const AIR_TURN_SPEED = 7.8;
 const TABLE_TOP_HALF_DEPTH = 0.475,
   TABLE_BENCH_INNER = 0.66,
@@ -402,6 +408,9 @@ function initialState(): SkateState {
     trickName: "",
     trickTime: 0,
     popCount: 0,
+    carve: 0,
+    landingCount: 0,
+    impactSpeed: 0,
     grind: null,
     distance: 0,
   };
@@ -432,6 +441,7 @@ export class SkateSimulation {
     | null = null;
   private lastPopAt = -Infinity;
   private pendingPop: TailPop | null = null;
+  private bufferedUntil = -Infinity;
   private airTrick: Trick | null = null;
   private airTurn = 0;
   private yawSpeed = 0;
@@ -492,6 +502,7 @@ export class SkateSimulation {
   reset(spawn?: { x: number; z: number; heading: number }) {
     Object.assign(this.state, initialState());
     this.time = 0;
+    this.bufferedUntil = -Infinity;
     this.grindCooldown = 0;
     this.pressedAgainstWall = false;
     this.slideHeading = null;
@@ -545,6 +556,9 @@ export class SkateSimulation {
         offsetX: 0,
         offsetZ: 0,
       };
+    } else if (trick === "ollie" && state.vy < 0) {
+      // A slightly early second tap can only pop after a real wheel contact.
+      this.bufferedUntil = this.time + POP_BUFFER;
     } else if (trick !== "ollie" && !this.flippedThisJump) {
       this.startFlip(trick);
     }
@@ -834,7 +848,7 @@ export class SkateSimulation {
     return turned;
   }
 
-  private settleLanding() {
+  private settleLanding(impactSpeed: number) {
     const state = this.state;
     if (this.flip) {
       const current = rotationAt(this.flip, this.time);
@@ -867,6 +881,8 @@ export class SkateSimulation {
       this.catching = true;
       return;
     }
+    state.impactSpeed = impactSpeed;
+    state.landingCount++;
     if (this.finishAirTurn(true) && Math.abs(state.speed) > 0.1) {
       const alignment = Math.abs(Math.cos(state.heading - state.travelHeading));
       state.speed *= 0.38 + 0.62 * alignment;
@@ -877,6 +893,30 @@ export class SkateSimulation {
     this.launchPose = null;
     this.airTrick = null;
     this.railSlip = null;
+    if (this.time <= this.bufferedUntil) this.jump();
+    this.bufferedUntil = -Infinity;
+  }
+
+  private steer(input: SimulationInput, dt: number) {
+    const state = this.state;
+    const target = Number(input.left) - Number(input.right);
+    const speed = Math.abs(state.speed);
+    // Load the bushings progressively. Releasing or countersteering unloads
+    // them faster, without discontinuities when changing direction.
+    const rate = target * state.carve > 0 ? 13 : 22;
+    state.carve += (target - state.carve) * -Math.expm1(-rate * dt);
+    if (Math.abs(state.carve) < 0.0001) state.carve = 0;
+
+    // Opposite front and rear truck angles give curvature 2*tan(a)/wheelbase.
+    // Retain a slow kickturn at rest and pivot freely when pinned to a curb.
+    const curvature = Math.tan(MAX_TRUCK_ANGLE * state.carve) / TRUCK_Z;
+    const pivot = state.carve * (this.pressedAgainstWall ? 3.2 : Math.max(0, 1.28 - speed / 4));
+    const yawLimit = MAX_LATERAL_ACCELERATION / Math.max(speed, 1);
+    const yawRate = clamp(speed * curvature + pivot, -yawLimit, yawLimit);
+    // Wheel scrub does work only under lateral load, never accelerates the deck.
+    const load = Math.min(1, Math.abs(yawRate) * speed / MAX_LATERAL_ACCELERATION);
+    state.speed *= Math.exp(-0.16 * load * load * dt);
+    return yawRate * dt;
   }
 
   private substep(dt: number, input: SimulationInput) {
@@ -887,6 +927,7 @@ export class SkateSimulation {
     if (!state.trickTime) state.trickName = "";
     this.animateFlip();
     this.animateYaw();
+    if (!state.grounded || this.pendingPop || state.grind) state.carve *= Math.exp(-28 * dt);
     if (state.grind) {
       this.advanceGrind(dt, input);
       return;
@@ -906,12 +947,7 @@ export class SkateSimulation {
     if (!state.grounded) this.ensureFlight();
     let dx: number, dz: number;
     if (state.grounded) {
-      const steering =
-        (Number(input.left) - Number(input.right)) *
-        (this.pressedAgainstWall
-          ? 3.2
-          : 1 + Math.min(Math.abs(state.speed) / 4, 1) * 1.15) *
-        dt;
+      const steering = this.steer(input, dt);
       state.heading = wrapAngle(state.heading + steering);
       const driveDirection = this.controlsReversed ? -1 : 1;
       const driveSpeed = state.speed * driveDirection;
@@ -989,16 +1025,19 @@ export class SkateSimulation {
         state.y <= surface.height + 0.0025 &&
         previousY >= surface.height - STEP_HEIGHT
       ) {
+        const normalSpeed = (this.surfaceVerticalSpeed(surface) - state.vy) /
+          Math.hypot(1, surface.gradientX, surface.gradientZ);
         state.y = surface.height;
         state.vy = 0;
         state.grounded = true;
-        this.settleLanding();
+        this.settleLanding(Math.max(0, normalSpeed));
       }
       if (!state.grind && state.y < 0) {
+        const impact = Math.max(0, -state.vy);
         state.y = 0;
         state.vy = 0;
         state.grounded = true;
-        this.settleLanding();
+        this.settleLanding(impact);
       }
     }
     if (!state.grind && state.grounded && !this.rideIncline(surface)) {
@@ -1627,6 +1666,7 @@ export class SkateSimulation {
       state.y -= error;
       this.finishAirTurn(false);
       this.railSlip = null;
+      this.bufferedUntil = -Infinity;
       state.grind = grind;
       state.speed = grind.speed;
       state.travelHeading = travelHeading;

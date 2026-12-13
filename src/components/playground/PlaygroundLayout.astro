@@ -14,7 +14,7 @@ const title = experiment ? `${t[experiment].title} — ${t.title} · Weijun` : `
     <header class="play-header play-shell">
       <a class="brand" href={localePath(lang)} aria-label={lang === 'zh' ? 'Weijun 主页' : 'Weijun home'}>W.</a>
       <nav aria-label={lang === 'zh' ? '游乐场导航' : 'Playground navigation'}>
-        <a href={experiment ? playPath(lang) : localePath(lang)}>{experiment ? `← ${t.back}` : `${t.home} ↗`}</a>
+        <a href={experiment ? playPath(lang) : localePath(lang)}>{experiment ? `← ${t.back}` : <>{t.home} <span aria-hidden="true">↗</span></>}</a>
         <a href={playPath(other, experiment)} lang={other === 'zh' ? 'zh-CN' : 'en'} hreflang={other === 'zh' ? 'zh-CN' : 'en'}>{t.language}</a>
       </nav>
     </header>

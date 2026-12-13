@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, GitFork, Star } from 'lucide-react';
 import { githubUsername, type Project } from '../data/projects';
 
@@ -9,7 +9,7 @@ function mergeGitHubData(projects: Project[], repositories: GitHubRepository[]) 
   const byName = new Map(repositories.map((repository) => [repository.name, repository]));
   return projects.map((project) => {
     const repository = byName.get(project.title);
-    return repository ? { ...project, url: repository.html_url, language: repository.language || project.language, stars: repository.stargazers_count, forks: repository.forks_count, year: new Date(repository.created_at).getUTCFullYear().toString() } : project;
+    return repository ? { ...project, live: true, url: repository.html_url, language: repository.language || project.language, stars: repository.stargazers_count, forks: repository.forks_count, year: new Date(repository.created_at).getUTCFullYear().toString() } : { ...project, live: false };
   });
 }
 
@@ -29,7 +29,8 @@ function RepositoryVisual({ project, copy }: { project: Project; copy: WorkCopy 
 }
 
 export default function ProjectPreview({ projects: initialProjects, copy }: { projects: Project[]; copy: WorkCopy }) {
-  const [projects, setProjects] = useState(initialProjects);
+  const [repositories, setRepositories] = useState<GitHubRepository[]>([]);
+  const projects = useMemo(() => mergeGitHubData(initialProjects, repositories), [initialProjects, repositories]);
   const [active, setActive] = useState(0);
   const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const previewRef = useRef<HTMLDivElement>(null);
@@ -38,7 +39,7 @@ export default function ProjectPreview({ projects: initialProjects, copy }: { pr
     const controller = new AbortController();
     fetch(`https://api.github.com/users/${githubUsername}/repos?visibility=public&sort=updated&direction=desc&per_page=100`, { signal: controller.signal })
       .then((response) => response.ok ? response.json() as Promise<GitHubRepository[]> : Promise.reject(new Error('GitHub request failed')))
-      .then((repositories) => setProjects((current) => mergeGitHubData(current, repositories)))
+      .then((data) => { if (Array.isArray(data)) setRepositories(data); })
       .catch(() => undefined);
     return () => controller.abort();
   }, []);
@@ -104,7 +105,7 @@ export default function ProjectPreview({ projects: initialProjects, copy }: { pr
         aria-hidden={active!==index}
         inert={active!==index}
       >
-        <div className="preview-head mono"><span>{copy.updatedLabel}</span><span>{project.id} / {String(projects.length).padStart(2, '0')}</span></div>
+        <div className="preview-head mono"><span>{project.live ? copy.updatedLabel : copy.previewLabel}</span><span>{project.id} / {String(projects.length).padStart(2, '0')}</span></div>
         <RepositoryVisual project={project} copy={copy} />
         <div className="preview-foot mono">
           <span className="preview-category">{project.category}</span>

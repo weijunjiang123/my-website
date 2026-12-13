@@ -176,6 +176,17 @@ html, body { background: var(--paper); }
 }
 
 
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .site-header::before, .site-header .mobile-menu nav {
+    background: var(--paper) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .is-scrolled[data-section="life"] .site-header::before {
+    background: var(--dark) !important;
+  }
+}
+
 /* ── Mobile menu — clean ─────────────────────────────────────────────────── */
 @media (max-width: 640px) {
   .mobile-menu nav {

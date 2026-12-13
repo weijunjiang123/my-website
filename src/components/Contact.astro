@@ -71,6 +71,8 @@ const contactWords = lang === 'en' ? t.statement.split(' ') : [];
     padding-top: clamp(2.5rem, 4vw, 4rem);
   }
   .contact-copy-col {
+    min-width: 0;
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: clamp(1.5rem, 2.5vw, 2.5rem);
@@ -80,6 +82,11 @@ const contactWords = lang === 'en' ? t.statement.split(' ') : [];
     font-size: clamp(3.5rem, 7vw, 9rem);
     line-height: .86;
     letter-spacing: -.06em;
+  }
+  .contact-headline:lang(zh-CN) {
+    font-size: min(10.7cqi, 7rem);
+    line-height: 1.22;
+    letter-spacing: -.022em;
   }
   .contact-sub {
     margin: 0;

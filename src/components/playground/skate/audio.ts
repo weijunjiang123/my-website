@@ -2,6 +2,7 @@ export class SkateAudio {
   private context: AudioContext | null = null;
   private output: GainNode | null = null;
   private roll: GainNode | null = null;
+  private filter: BiquadFilterNode | null = null;
   private noise: AudioBufferSourceNode | null = null;
   enabled = true;
 
@@ -24,6 +25,7 @@ export class SkateAudio {
         this.noise.buffer = buffer;
         this.noise.loop = true;
         const filter = this.context.createBiquadFilter();
+        this.filter = filter;
         filter.type = "lowpass";
         filter.frequency.value = 480;
         this.roll = this.context.createGain();
@@ -52,6 +54,11 @@ export class SkateAudio {
 
   rolling(speed: number, grounded: boolean, grind: boolean) {
     if (!this.context || !this.roll) return;
+    const pace = Math.min(1, Math.abs(speed) / 6.6);
+    this.filter?.frequency.setTargetAtTime(
+      grind ? 1800 + 1700 * pace : 260 + 620 * pace,
+      this.context.currentTime, 0.045,
+    );
     this.roll.gain.setTargetAtTime(
       grounded || grind
         ? Math.min(0.07, Math.abs(speed) * 0.008) * (grind ? 1.4 : 1)
@@ -61,7 +68,7 @@ export class SkateAudio {
     );
   }
 
-  pop(landing = false) {
+  pop(landing = false, strength = 1) {
     const ctx = this.context;
     if (!ctx || !this.output || !this.enabled || ctx.state !== "running")
       return;
@@ -74,7 +81,7 @@ export class SkateAudio {
       landing ? 45 : 80,
       time + 0.06,
     );
-    gain.gain.setValueAtTime(landing ? 0.45 : 0.22, time);
+    gain.gain.setValueAtTime(landing ? 0.45 * strength : 0.22, time);
     gain.gain.exponentialRampToValueAtTime(0.001, time + 0.09);
     oscillator.connect(gain);
     gain.connect(this.output);
@@ -101,6 +108,7 @@ export class SkateAudio {
     this.context = null;
     this.output = null;
     this.roll = null;
+    this.filter = null;
     this.noise = null;
   }
 }
